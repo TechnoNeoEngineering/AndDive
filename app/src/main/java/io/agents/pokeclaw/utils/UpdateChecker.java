@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -25,7 +26,7 @@ import java.util.concurrent.Executors;
 public class UpdateChecker {
 
     private static final String TAG = "UpdateChecker";
-    private static final String GITHUB_API = "https://api.github.com/repos/agents-io/PokeClaw/releases/latest";
+    private static final String GITHUB_API = "https://api.github.com/repos/TechnoNeoEngineering/AndDive/releases/latest";
     private static final long CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // Once per day
 
     public static void checkForUpdate(Activity activity) {
@@ -102,7 +103,7 @@ public class UpdateChecker {
     private static void showUpdateDialog(Activity activity, String version, String url, boolean debugBuild) {
         try {
             StringBuilder message = new StringBuilder()
-                    .append("PokeClaw v")
+                    .append("AndDive v")
                     .append(version)
                     .append(" is available. You are running an older version.\n\n")
                     .append("Would you like to download the update?");

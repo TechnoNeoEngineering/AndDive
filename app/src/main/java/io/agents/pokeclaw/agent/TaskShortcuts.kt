@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -219,7 +220,7 @@ object TaskShortcuts {
                     "Screenshot taken."
                 } else {
                     XLog.w(TAG, "Shortcut: accessibility service not running for screenshot")
-                    "Screenshot requires Accessibility permission. Please enable PokeClaw in Accessibility settings."
+                    "Screenshot requires Accessibility permission. Please enable AndDive in Accessibility settings."
                 }
             } else {
                 "Screenshot shortcut requires Android 9.0 or above."
@@ -260,7 +261,7 @@ object TaskShortcuts {
                 XLog.i(TAG, "Shortcut: pressed Back")
                 "Went back."
             } else {
-                "Back shortcut requires Accessibility permission. Please enable PokeClaw in Accessibility settings."
+                "Back shortcut requires Accessibility permission. Please enable AndDive in Accessibility settings."
             }
         } catch (e: Exception) {
             XLog.w(TAG, "Shortcut: back failed — ${e.message}")

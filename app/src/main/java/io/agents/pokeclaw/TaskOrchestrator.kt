@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -365,7 +366,7 @@ class TaskOrchestrator(
                 FloatingCircleManager.setSuccessState()
                 // Auto-return to PokeClaw after in-app task completes
                 if (completedSession.autoReturnToChat) {
-                    XLog.i(TAG, "onComplete: auto-returning to PokeClaw chatroom")
+                    XLog.i(TAG, "onComplete: auto-returning to AndDive chatroom")
                     try {
                         val context = ClawApplication.instance
                         val intent = android.content.Intent(context, io.agents.pokeclaw.ui.chat.ComposeChatActivity::class.java).apply {

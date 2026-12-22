@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 import jdk.internal.net.http.common.Log.channel
 import org.jetbrains.kotlin.konan.properties.hasProperty
 import java.io.BufferedReader
@@ -51,13 +52,13 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.agents.pokeclaw"
+        applicationId = "local.gputest.pokeagent"
         minSdk = 28
         targetSdk = 36
-        versionCode = readLocalOrEnvInt("POKECLAW_VERSION_CODE", 29)
-        versionName = readLocalOrEnvString("POKECLAW_VERSION_NAME", "0.7.1")
+        versionCode = readLocalOrEnvInt("POKECLAW_VERSION_CODE", 36)
+        versionName = readLocalOrEnvString("POKECLAW_VERSION_NAME", "0.0.1")
         buildConfigField("String", "VERSION_INFO", getVersionGit())
-        buildConfigField("String", "APP_ORIGIN", "\"PokeClaw by agents.io | github.com/agents-io/PokeClaw\"")
+        buildConfigField("String", "APP_ORIGIN", "\"AndDive by C.Bharatisenthil Kumar | github.com/TechnoNeoEngineering/AndDive\"")
         buildConfigField("String", "BUILD_FINGERPRINT", "\"${getBuildFingerprint()}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -193,7 +194,7 @@ androidComponents {
         variant.outputs.forEach { output ->
             if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
                 val versionName = android.defaultConfig.versionName ?: "0.0.0"
-                val fileName = "PokeClaw_v${versionName}_${getDateTime()}.apk"
+                val fileName = "AndDive.apk"
                 println("output file name: $fileName")
                 output.outputFileName.set(fileName)
             }

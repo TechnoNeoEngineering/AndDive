@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -65,7 +66,7 @@ object DebugReportManager {
             nowMs = System.currentTimeMillis(),
         )
         return buildString {
-            appendLine("PokeClaw Debug Report")
+            appendLine("AndDive Debug Report")
             appendLine("Generated: ${Date()}")
             appendLine()
             appendLine("App")
@@ -140,7 +141,7 @@ object DebugReportManager {
 
     private fun buildBugReportTemplate(context: Context): String {
         return buildString {
-            appendLine("PokeClaw Bug Report Template")
+            appendLine("AndDive Bug Report Template")
             appendLine()
             appendLine("Attach this ZIP and fill in the blanks below:")
             appendLine()
@@ -158,7 +159,7 @@ object DebugReportManager {
             appendLine("adb shell dumpsys activity top > pokeclaw-activity-top.txt")
             appendLine("adb shell dumpsys activity services io.agents.pokeclaw > pokeclaw-services.txt")
             appendLine()
-            appendLine("Open a new GitHub issue: https://github.com/agents-io/PokeClaw/issues/new")
+            appendLine("Open a new GitHub issue: https://github.com/TechnoNeoEngineering/AndDive/issues/new")
             appendLine("Built on: ${Date()}")
             appendLine("Package: ${context.packageName}")
         }

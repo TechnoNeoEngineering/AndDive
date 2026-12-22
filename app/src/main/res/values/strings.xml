@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PokeClaw</string>
+    <string name="app_name">AndDive</string>
 
     <!-- Common -->
     <string name="common_confirm">OK</string>
@@ -24,19 +24,19 @@
     <string name="guide_skip">Skip</string>
     <string name="guide_start">Get Started</string>
     <string name="guide_title_accessibility">Accessibility Service</string>
-    <string name="guide_desc_accessibility">Lets PokeClaw read the screen and tap buttons for you. Tap to enable.</string>
+    <string name="guide_desc_accessibility">Lets AndDive read the screen and tap buttons for you. Tap to enable.</string>
     <string name="guide_title_notification">Task Notifications</string>
-    <string name="guide_desc_notification">Lets PokeClaw show progress while a task or monitor is active. Tap to enable.</string>
+    <string name="guide_desc_notification">Lets AndDive show progress while a task or monitor is active. Tap to enable.</string>
     <string name="guide_title_overlay">System Overlay</string>
     <string name="guide_desc_overlay">Shows a floating status panel while tasks run. Tap to enable.</string>
     <string name="guide_title_battery">Battery Whitelist</string>
-    <string name="guide_desc_battery">Prevents the system from killing PokeClaw. Tap to allow.</string>
+    <string name="guide_desc_battery">Prevents the system from killing AndDive. Tap to allow.</string>
     <string name="guide_title_storage">File Access</string>
-    <string name="guide_desc_storage">Lets PokeClaw read and write files on your device. Tap to enable.</string>
+    <string name="guide_desc_storage">Lets AndDive read and write files on your device. Tap to enable.</string>
 
     <!-- Home -->
     <string name="home_need_notification_permission">Notification permission is required</string>
-    <string name="home_enable_accessibility">Please enable PokeClaw Accessibility Service</string>
+    <string name="home_enable_accessibility">Please enable AndDive Accessibility Service</string>
     <string name="home_accessibility_enabled">Accessibility service enabled</string>
     <string name="home_notification_enabled">Task notifications enabled</string>
     <string name="home_overlay_enabled">Overlay permission enabled</string>
@@ -124,9 +124,9 @@
     <string name="floating_task_received">Received: \"%s\"</string>
 
     <!-- Foreground Service Notification -->
-    <string name="notification_channel_name">PokeClaw Status</string>
-    <string name="notification_channel_description">Shows PokeClaw running status and stats</string>
-    <string name="notification_content_title">PokeClaw · Task in progress</string>
+    <string name="notification_channel_name">AndDive Status</string>
+    <string name="notification_channel_description">Shows AndDive running status and stats</string>
+    <string name="notification_content_title">AndDive · Task in progress</string>
     <string name="notification_content_text">Running task...</string>
 
     <!-- Channel Messages -->
@@ -150,7 +150,7 @@
     <string name="cd_task_error">Task failed</string>
     <string name="cd_channel_logo">Channel logo</string>
     <string name="cd_app_logo">App logo</string>
-    <string name="cd_floating_idle">PokeClaw — tap to focus</string>
+    <string name="cd_floating_idle">AndDive — tap to focus</string>
     <string name="cd_qr_code">QR code</string>
     <string name="cd_toggle_password">Show or hide password</string>
     <string name="cd_copy">Copy</string>
@@ -228,3 +228,4 @@
     <string name="custom_local_model_url_set">Custom URL set</string>
     <string name="custom_local_model_url_invalid">URL must start with http:// or https://</string>
 </resources>
+<!-- Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar. -->

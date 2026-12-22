@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -732,7 +733,7 @@ public class ClawAccessibilityService extends AccessibilityService {
                 @SuppressWarnings("deprecation")
                 android.os.PowerManager.WakeLock wl = pm.newWakeLock(
                         android.os.PowerManager.SCREEN_DIM_WAKE_LOCK | android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                        "PokeClaw:unlock"
+                        "AndDive:unlock"
                 );
                 wl.acquire(3000);
                 wl.release();

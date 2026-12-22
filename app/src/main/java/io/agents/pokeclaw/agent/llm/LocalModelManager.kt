@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -535,7 +536,7 @@ object LocalModelManager {
             // Rename temp to final
             if (targetFile.exists()) targetFile.delete()
             if (!tempFile.renameTo(targetFile)) {
-                callback.onError("Download finished but PokeClaw could not move the model into place")
+                callback.onError("Download finished but AndDive could not move the model into place")
                 return
             }
 

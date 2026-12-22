@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -115,7 +116,7 @@ class AppViewModel : ViewModel() {
             ?: return
         wakeLock = pm.newWakeLock(
             PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-            "PokeClaw::ScreenWakeLock"
+            "AndDive::ScreenWakeLock"
         ).apply {
             acquire(10 * 60 * 1000L) // 10 minute timeout to prevent battery drain
         }

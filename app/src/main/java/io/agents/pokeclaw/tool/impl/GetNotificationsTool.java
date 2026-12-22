@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -108,7 +109,7 @@ public class GetNotificationsTool extends BaseTool {
             }
 
             if (count == 0) {
-                return ToolResult.success("No active notifications (only PokeClaw system notifications present).");
+                return ToolResult.success("No active notifications (only AndDive system notifications present).");
             }
 
             XLog.d(TAG, "Read " + count + " notifications");

@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -31,10 +32,10 @@ class ForegroundService : Service() {
         const val NOTIFICATION_ID = 1001
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_TEXT = "extra_text"
-        private const val DEFAULT_TASK_TITLE = "PokeClaw · Task in progress"
+        private const val DEFAULT_TASK_TITLE = "AndDive · Task in progress"
         private const val DEFAULT_TASK_TEXT = "Running task..."
-        private const val DEFAULT_MONITOR_TITLE = "PokeClaw · Monitoring"
-        private const val DEGRADED_MONITOR_TITLE = "PokeClaw · Monitoring paused"
+        private const val DEFAULT_MONITOR_TITLE = "AndDive · Monitoring"
+        private const val DEGRADED_MONITOR_TITLE = "AndDive · Monitoring paused"
 
         private enum class ForegroundMode {
             IDLE,

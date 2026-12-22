@@ -1,3 +1,4 @@
+// Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
 // Copyright 2026 PokeClaw (agents.io). All rights reserved.
 // Licensed under the Apache License, Version 2.0.
 
@@ -36,7 +37,7 @@ object ExternalAutomationEntrypoint {
                 returnAction = request.returnAction,
                 requestId = request.requestId,
                 status = ExternalAutomationContract.STATUS_REJECTED,
-                error = "External Automation is disabled in PokeClaw Settings.",
+                error = "External Automation is disabled in AndDive Settings.",
                 returnPackage = request.returnPackage,
                 mode = request.mode,
             )
@@ -49,7 +50,7 @@ object ExternalAutomationEntrypoint {
                 returnAction = request.returnAction,
                 requestId = request.requestId,
                 status = ExternalAutomationContract.STATUS_REJECTED,
-                error = "Another PokeClaw task is already running.",
+                error = "Another AndDive task is already running.",
                 returnPackage = request.returnPackage,
                 mode = request.mode,
             )
