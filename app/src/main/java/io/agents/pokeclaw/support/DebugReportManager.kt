@@ -157,7 +157,7 @@ object DebugReportManager {
             appendLine("adb logcat -v time > pokeclaw-logcat.txt")
             appendLine("# reproduce once, then stop with Ctrl+C")
             appendLine("adb shell dumpsys activity top > pokeclaw-activity-top.txt")
-            appendLine("adb shell dumpsys activity services io.agents.pokeclaw > pokeclaw-services.txt")
+            appendLine("adb shell dumpsys activity services tech.agnisystems.anddive > pokeclaw-services.txt")
             appendLine()
             appendLine("Open a new GitHub issue: https://github.com/TechnoNeoEngineering/AndDive/issues/new")
             appendLine("Built on: ${Date()}")

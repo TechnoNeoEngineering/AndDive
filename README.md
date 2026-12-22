@@ -18,7 +18,7 @@ The source tree contains the AndDive branding changes to upstream. The separatel
 
 - Introduces AndDive branding, a new icon and a developer page.
 - Directs repository, issue and release checks to TechnoNeoEngineering/AndDive.
-- Keeps Android version code 36 and application ID `local.gputest.pokeagent` for existing Local GPU Test installations.
+- Uses Android application ID `tech.agnisystems.anddive` and version code 36. This installs separately from Local GPU Test. Settings, app-private model files and permissions do not transfer automatically.
 
 ## Credits and license
 

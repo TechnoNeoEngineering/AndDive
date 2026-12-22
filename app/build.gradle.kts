@@ -52,7 +52,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "local.gputest.pokeagent"
+        applicationId = "tech.agnisystems.anddive"
         minSdk = 28
         targetSdk = 36
         versionCode = readLocalOrEnvInt("POKECLAW_VERSION_CODE", 36)

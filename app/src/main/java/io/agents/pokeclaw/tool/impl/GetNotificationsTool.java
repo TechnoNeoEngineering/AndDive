@@ -67,7 +67,7 @@ public class GetNotificationsTool extends BaseTool {
             int count = 0;
             for (StatusBarNotification sbn : notifications) {
                 // Skip PokeClaw's own notifications
-                if ("io.agents.pokeclaw".equals(sbn.getPackageName())) continue;
+                if ("tech.agnisystems.anddive".equals(sbn.getPackageName())) continue;
 
                 Notification notif = sbn.getNotification();
                 if (notif == null || notif.extras == null) continue;
