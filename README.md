@@ -1,4 +1,4 @@
-<img src="branding/anddive.png" width="112" alt="AndDive app icon">
+<img src="branding/anddive.jpg" width="112" alt="AndDive app icon">
 
 # AndDive
 

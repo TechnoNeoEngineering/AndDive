@@ -60,7 +60,7 @@ public class GenerateIcons {
     }
 
     public static void main(String[] args) throws Exception {
-        original = ImageIO.read(Path.of("branding/anddive.png").toFile());
+        original = ImageIO.read(Path.of("branding/anddive.jpg").toFile());
         if (original.getWidth()!=original.getHeight()) throw new IllegalArgumentException("Square image required");
         String[] buckets={"ldpi","mdpi","hdpi","xhdpi","xxhdpi","xxxhdpi"};
         int[] densities={120,160,240,320,480,640};
