@@ -150,6 +150,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <service android:name="dive.ManualLockService"
+            android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-controlled CPU wake lock with persistent release control" />
+        </service>
         <service
             android:name=".service.ForegroundService"
             android:enabled="true"

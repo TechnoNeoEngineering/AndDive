@@ -43,13 +43,15 @@ object EngineHolder {
     fun getOrCreate(modelPath: String, cacheDir: String, backend: Backend = Backend.CPU()): Engine {
         val existing = engine
         val requestedBackendLabel = backendLabel(backend)
-        if (existing != null && currentModelPath == modelPath && currentBackendLabel == requestedBackendLabel) {
+        if (backend is Backend.CPU) dive.Manager.allowCpu()
+        if (existing != null && currentModelPath == modelPath && currentBackendLabel == requestedBackendLabel && !dive.Manager.resize(modelPath)) {
             XLog.d(TAG, "getOrCreate: reusing engine for $modelPath (${currentBackendLabel ?: "unknown"})")
             return existing
         }
 
         // Different model or first call — close old engine first
         if (existing != null) {
+            dive.Sessions.checkReset()
             XLog.i(
                 TAG,
                 "getOrCreate: runtime changed (model=$currentModelPath/${currentBackendLabel ?: "?"} -> $modelPath/$requestedBackendLabel), closing old engine"
@@ -68,7 +70,7 @@ object EngineHolder {
             val engineConfig = EngineConfig(
                 modelPath = modelPath,
                 backend = backend,
-                maxNumTokens = 8192,
+                maxNumTokens = dive.Manager.loading(modelPath, requestedBackendLabel),
                 cacheDir = cacheDir
             )
             if (backend is Backend.GPU) {
@@ -82,6 +84,7 @@ object EngineHolder {
             engine = newEngine
             currentModelPath = modelPath
             currentBackendLabel = requestedBackendLabel
+            dive.Manager.ready(modelPath, requestedBackendLabel)
             XLog.i(TAG, "getOrCreate: engine ready for $modelPath (${currentBackendLabel})")
             newEngine
         } catch (e: Exception) {
@@ -90,6 +93,7 @@ object EngineHolder {
             } else {
                 LocalBackendHealth.markGpuInitFinished()
             }
+            dive.Manager.error(e)
             XLog.e(TAG, "getOrCreate: failed to create engine for $modelPath", e)
             throw e
         }
@@ -102,6 +106,8 @@ object EngineHolder {
      */
     @Synchronized
     fun close() {
+        dive.Sessions.checkReset()
+        dive.Manager.closed()
         XLog.i(TAG, "close: releasing engine for $currentModelPath")
         try {
             engine?.close()

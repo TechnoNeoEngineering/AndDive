@@ -120,6 +120,7 @@ public class ClawAccessibilityService extends AccessibilityService {
     @Override
     public void onServiceConnected() {
         super.onServiceConnected();
+        dive.Locks.connected(this);
         instance = this;
         KVUtils.INSTANCE.noteAccessibilityConnected();
         KVUtils.INSTANCE.noteAccessibilityHeartbeat();
@@ -130,6 +131,7 @@ public class ClawAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        dive.Pulse.event(event);
         KVUtils.INSTANCE.noteAccessibilityHeartbeat();
         // Debug: log notification events from messaging apps
         if (event != null && event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
@@ -152,6 +154,7 @@ public class ClawAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        dive.Locks.lost(this);
         super.onDestroy();
         instance = null;
         KVUtils.INSTANCE.noteAccessibilityDisconnected();

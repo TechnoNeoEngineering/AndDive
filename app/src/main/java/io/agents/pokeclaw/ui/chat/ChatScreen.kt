@@ -47,6 +47,7 @@ import io.agents.pokeclaw.agent.skill.Skill
 import io.agents.pokeclaw.agent.skill.SkillCategory
 import io.agents.pokeclaw.agent.skill.SkillRegistry
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -91,6 +92,27 @@ data class PokeclawColors(
     val divider: Color,
     val inputBorder: Color,
 )
+
+private val PokeclawColors.highlight: Color
+    get() = if (background.luminance() < 0.4f) Color(0xFF69F3FF) else Color(0xFF005B70)
+
+private fun copyTranscript(context: android.content.Context, messages: List<ChatMessage>) {
+    val text = messages.joinToString("\n\n") { message ->
+        buildString {
+            append(message.role.name)
+            message.modelName?.takeIf { it.isNotBlank() }?.let { append(" · ").append(dive.Policy.model(it)) }
+            appendLine()
+            append(message.content)
+            message.toolSteps?.forEach { append("\n${it.toolName} · ${it.summary}") }
+        }
+    }
+    val status = if (text.isBlank()) "No output yet" else runCatching {
+        context.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("AndDive output", text))
+        "Entire output copied"
+    }.getOrDefault("Could not copy entire output")
+    android.widget.Toast.makeText(context, status, android.widget.Toast.LENGTH_SHORT).show()
+}
 
 val AbyssDark = PokeclawColors(
     background = Color(0xFF0C111B),
@@ -167,6 +189,7 @@ fun ChatScreen(
     var prefillText by remember { mutableStateOf("") }
     var prefillIsTask by remember { mutableStateOf(false) }
     // Task mode state — lifted here so content area can react
+    val context = LocalContext.current
     var isTaskMode by remember { mutableStateOf(false) }
     // Local/Cloud tab — controls UI presentation AND triggers model switch.
     // Keep the tab aligned with the actual active model so returning from
@@ -230,12 +253,14 @@ fun ChatScreen(
                     modifier = Modifier.dismissKeyboardOnBackgroundTap(dismissKeyboard)
                 ) {
                     ChatTopBar(
-                        modelStatus = modelStatus,
+                        modelStatus = dive.Policy.model(modelStatus),
+                        onCopy = { copyTranscript(context, messages) },
                         sessionTokens = sessionTokens,
                         sessionCost = sessionCost,
                         isLocalModel = isLocalModel,
                         selectedTab = selectedTab,
                         onTabChange = { tab ->
+                            if (isTaskRunning || isAwaitingReply) return@ChatTopBar
                             selectedTab = tab
                             val kvUtils = io.agents.pokeclaw.utils.KVUtils
                             if (tab == "cloud") {
@@ -388,6 +413,7 @@ fun ChatScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatTopBar(
+    onCopy: () -> Unit,
     modelStatus: String,
     sessionTokens: Int = 0,
     sessionCost: Double = 0.0,
@@ -401,7 +427,7 @@ private fun ChatTopBar(
 ) {
     // Token count color: grey → blue → amber → red
     val tokenColor = when {
-        sessionTokens < 5000 -> colors.textTertiary
+        sessionTokens < 5000 -> colors.highlight
         sessionTokens < 15000 -> Color(0xFF60A5FA) // blue
         sessionTokens < 25000 -> Color(0xFFFBBF24) // amber
         else -> Color(0xFFF87171) // soft red
@@ -451,7 +477,7 @@ private fun ChatTopBar(
                     Text(
                         "Local",
                         fontSize = 12.sp,
-                        color = if (selectedTab == "local") colors.accent else colors.textTertiary,
+                        color = if (selectedTab == "local") colors.accent else colors.highlight,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
@@ -465,7 +491,7 @@ private fun ChatTopBar(
                     Text(
                         "Cloud",
                         fontSize = 12.sp,
-                        color = if (selectedTab == "cloud") colors.accent else colors.textTertiary,
+                        color = if (selectedTab == "cloud") colors.accent else colors.highlight,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
@@ -477,7 +503,7 @@ private fun ChatTopBar(
                 containerColor = colors.surface,
                 titleContentColor = colors.textPrimary,
                 navigationIconContentColor = colors.textPrimary,
-                actionIconContentColor = colors.textSecondary,
+                actionIconContentColor = colors.highlight,
             ),
         )
 
@@ -493,16 +519,21 @@ private fun ChatTopBar(
         ) {
             Text(
                 text = modelStatus,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 fontSize = 11.sp,
-                color = colors.textTertiary,
+                color = colors.highlight,
             )
             Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Default.UnfoldMore,
                 contentDescription = "Switch model",
-                tint = colors.textTertiary,
+                tint = colors.highlight,
                 modifier = Modifier.size(12.dp),
             )
+            Text("Copy all", color = colors.highlight, fontSize = 12.sp,
+                modifier = Modifier.clickable(onClick = onCopy).padding(horizontal = 8.dp, vertical = 6.dp))
             if (sessionTokens > 0 && !isLocalModel) {
                 val formattedTokens = if (sessionTokens >= 1000) {
                     String.format("%.1fK", sessionTokens / 1000.0)
@@ -564,7 +595,7 @@ private fun ChatTopBar(
                     } else {
                         // No API key configured
                         DropdownMenuItem(
-                            text = { Text("No API key configured", fontSize = 13.sp, color = colors.textTertiary) },
+                            text = { Text("No API key configured", fontSize = 13.sp, color = colors.highlight) },
                             onClick = { showModelMenu = false; onSettings() },
                         )
                     }
@@ -576,28 +607,24 @@ private fun ChatTopBar(
                 } else {
                     // Local models: downloaded models
                     val localPath = kvUtils.getLocalModelPath()
-                    if (localPath.isNotEmpty() && java.io.File(localPath).exists()) {
-                        val localName = java.io.File(localPath).nameWithoutExtension
-                            .replace("-", " ").replace("_", " ")
-                        DropdownMenuItem(
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("$localName (On-device)", fontSize = 13.sp,
-                                        fontWeight = if (isLocalModel) FontWeight.Bold else FontWeight.Normal)
-                                    if (isLocalModel) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("✓", fontSize = 12.sp, color = colors.accent)
-                                    }
-                                }
-                            },
-                            onClick = {
-                                showModelMenu = false
-                                onModelSwitch("LOCAL", localName)
-                            },
-                        )
+                    val installed = io.agents.pokeclaw.agent.llm.LocalModelManager.catalog(context)
+                        .mapNotNull { it.path }.toMutableSet()
+                    if (java.io.File(localPath).isFile) installed.add(localPath)
+                    if (installed.isNotEmpty()) {
+                        installed.forEach { path ->
+                            val name = dive.Policy.model(java.io.File(path).nameWithoutExtension)
+                            DropdownMenuItem(
+                                text = { Text(if (path == localPath) "✓ $name" else name,
+                                    color = colors.highlight, fontSize = 13.sp) },
+                                onClick = {
+                                    showModelMenu = false
+                                    onModelSwitch("LOCAL_FILE:$path", name)
+                                },
+                            )
+                        }
                     } else {
                         DropdownMenuItem(
-                            text = { Text("No local model downloaded", fontSize = 13.sp, color = colors.textTertiary) },
+                            text = { Text("No local model downloaded", fontSize = 13.sp, color = colors.highlight) },
                             onClick = { showModelMenu = false; onSettings() },
                         )
                     }
@@ -673,11 +700,13 @@ private fun MessageList(
     ) {
         items(messages.size) { index ->
             val message = messages[index]
-            when (message.role) {
-                ChatMessage.Role.USER -> UserBubble(message.content, message.timestamp, colors)
-                ChatMessage.Role.ASSISTANT -> AssistantBubble(message.content, message.timestamp, colors, message.modelName)
-                ChatMessage.Role.SYSTEM -> SystemMessage(message.content, colors)
-                ChatMessage.Role.TOOL_GROUP -> ToolGroup(message, colors)
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                when (message.role) {
+                    ChatMessage.Role.USER -> UserBubble(message.content, message.timestamp, colors)
+                    ChatMessage.Role.ASSISTANT -> AssistantBubble(message.content, message.timestamp, colors, message.modelName)
+                    ChatMessage.Role.SYSTEM -> SystemMessage(message.content, colors)
+                    ChatMessage.Role.TOOL_GROUP -> ToolGroup(message, colors)
+                }
             }
         }
     }
@@ -709,7 +738,7 @@ private fun UserBubble(text: String, timestamp: Long, colors: PokeclawColors) {
         Text(
             text = formatBubbleTimestamp(timestamp),
             fontSize = 9.sp,
-            color = colors.textTertiary,
+            color = colors.highlight,
             modifier = Modifier
                 .align(Alignment.End)
                 .padding(end = 6.dp, top = 1.dp, bottom = 2.dp),
@@ -746,7 +775,7 @@ private fun AssistantBubble(text: String, timestamp: Long, colors: PokeclawColor
                     border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.aiBubbleBorder),
                 ) {
                     TypingIndicator(
-                        color = colors.textTertiary,
+                        color = colors.highlight,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                     )
                 }
@@ -768,13 +797,13 @@ private fun AssistantBubble(text: String, timestamp: Long, colors: PokeclawColor
         }
         if (text != "...") {
             val footer = listOfNotNull(
-                modelName?.takeIf { it.isNotBlank() },
+                dive.Policy.model(modelName)?.takeIf { it.isNotBlank() },
                 formatBubbleTimestamp(timestamp)
             ).joinToString(" · ")
             Text(
                 text = footer,
                 fontSize = 9.sp,
-                color = colors.textTertiary,
+                color = colors.highlight,
                 modifier = Modifier.padding(start = 40.dp, top = 1.dp, bottom = 2.dp),
             )
         }
@@ -816,7 +845,7 @@ private fun TypingIndicator(color: Color, modifier: Modifier = Modifier) {
 private fun SystemMessage(text: String, colors: PokeclawColors) {
     Text(
         text = text,
-        color = colors.textTertiary,
+        color = Color(dive.Flow.ink(text, colors.background.value.toLong()).toULong()),
         fontSize = 12.sp,
         textAlign = TextAlign.Center,
         modifier = Modifier
@@ -839,13 +868,13 @@ private fun ToolGroup(message: ChatMessage, colors: PokeclawColors) {
                     modifier = Modifier
                         .size(5.dp)
                         .clip(CircleShape)
-                        .background(if (step.success) colors.accent else colors.textTertiary),
+                        .background(if (step.success) colors.accent else colors.highlight),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "${step.toolName} → ${step.summary}",
                     fontSize = 12.sp,
-                    color = colors.textTertiary,
+                    color = colors.highlight,
                 )
             }
         }
@@ -927,8 +956,8 @@ private fun ChatInputBar(
             thickness = 1.dp,
         )
 
-        // Segmented Chat/Task toggle — Local LLM only
-        if (isLocalModel) {
+        // Keep Chat and Task explicit for both local and cloud models.
+        androidx.compose.runtime.key("mode") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1070,7 +1099,7 @@ private fun ChatInputBar(
                     if (isTaskRunning) {
                         onStopAll()
                     } else if (!isAwaitingReply && inputEnabled && text.isNotBlank()) {
-                        if (!isLocalModel || isTaskMode) {
+                        if (isTaskMode) {
                             onSendTask(text.trim())
                             text = ""
                             focusManager.clearFocus()

@@ -111,6 +111,7 @@ class ForegroundService : Service() {
         }
 
         fun syncToBackgroundState(context: Context): Boolean {
+            if (dive.Power.active()) return isRunning()
             val manager = AutoReplyManager.getInstance()
             return if (manager.isEnabled && manager.monitoredContacts.isNotEmpty()) {
                 showMonitorStatus(context)

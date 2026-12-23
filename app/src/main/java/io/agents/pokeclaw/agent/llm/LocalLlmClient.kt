@@ -45,6 +45,7 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
     private var gpuFailed = false
 
     private fun ensureEngine() {
+        dive.Sessions.beforeTask()
         val modelPath = config.baseUrl
         val context = ClawApplication.instance
         try {
@@ -80,7 +81,7 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
     private fun fallbackToCpu() {
         XLog.w(TAG, "fallbackToCpu: GPU inference failed, switching to CPU")
         gpuFailed = true
-        try { conversation?.close() } catch (_: Exception) {}
+        try { dive.Sessions.close(conversation) } catch (_: Exception) {}
         conversation = null
         processedMessageCount = 0
         sendCount = 0
@@ -92,11 +93,12 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
      */
     private fun createConversation(systemPrompt: String, toolSpecs: List<ToolSpecification>) {
         // LiteRT-LM only supports one session at a time — close existing first
-        try { conversation?.close() } catch (_: Exception) {}
+        try { dive.Sessions.close(conversation) } catch (_: Exception) {}
         conversation = null
 
         // Convert tool specs to native LiteRT-LM tools
-        val nativeTools = toolSpecs.mapNotNull { spec ->
+        dive.Changes.reset()
+        val nativeTools = toolSpecs.filter { dive.Focus.tool(it.name()) }.mapNotNull { spec ->
             try {
                 val paramsJson = try { GSON.toJson(spec.parameters()) } catch (_: Exception) { "{}" }
                 com.google.ai.edge.litertlm.tool(object : com.google.ai.edge.litertlm.OpenApiTool {
@@ -116,7 +118,7 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
         XLog.i(TAG, "createConversation: ${nativeTools.size} native tools")
 
         val convConfig = ConversationConfig(
-            systemInstruction = Contents.of(systemPrompt),
+            systemInstruction = Contents.of(dive.Recovery.prompt(systemPrompt)),
             tools = nativeTools,
             samplerConfig = SamplerConfig(
                 topK = 64,
@@ -181,7 +183,7 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
                     val conv = conversation ?: throw RuntimeException("LiteRT-LM conversation not initialized — engine may have failed to load the model")
                     XLog.d(TAG, "chat: sendMessage user (${msg.singleText().take(80)}...) sendCount=$sendCount")
                     try {
-                        lastResponse = conv.sendMessage(msg.singleText())
+                        lastResponse = dive.Sessions.send(conv, dive.Recovery.screen(msg.singleText()), emptyMap<String, Any>())
                     } catch (e: Exception) {
                         // LiteRT-LM SDK may fail to parse tool calls with standard quotes.
                         // Extract raw model output from error message and parse ourselves.
@@ -201,12 +203,12 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
                 is AiMessage -> { /* already in conversation state */ }
                 is ToolExecutionResultMessage -> {
                     // Truncate tool results to prevent token overflow + reduce crash risk
-                    val truncatedResult = msg.text().take(400)
+                    val truncatedResult = dive.Changes.result(1200, msg.text())
                     val toolResultText = "[Tool ${msg.toolName()} result]: $truncatedResult"
                     val conv = conversation ?: throw RuntimeException("LiteRT-LM conversation not initialized — engine may have failed to load the model")
                     XLog.d(TAG, "chat: sendMessage toolResult (${toolResultText.take(80)}...) sendCount=$sendCount")
                     try {
-                        lastResponse = conv.sendMessage(toolResultText)
+                        lastResponse = dive.Sessions.send(conv, toolResultText, emptyMap<String, Any>())
                     } catch (e: Exception) {
                         val errorMsg = e.message ?: ""
                         if (errorMsg.contains("Failed to parse tool calls") && errorMsg.contains("tool_call")) {
@@ -533,7 +535,7 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
 
     override fun close() {
         XLog.i(TAG, "close() — closing conversation only (engine stays in EngineHolder)")
-        try { conversation?.close() } catch (e: Exception) { XLog.w(TAG, "close conversation error", e) }
+        try { dive.Sessions.close(conversation) } catch (e: Exception) { XLog.w(TAG, "close conversation error", e) }
         conversation = null
         engine = null
         processedMessageCount = 0

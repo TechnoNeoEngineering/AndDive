@@ -90,17 +90,11 @@ public class SystemKeyTool extends BaseTool {
                 successMsg = "Screen unlock requested";
                 break;
             case "enter":
-                try {
-                    Runtime.getRuntime().exec(new String[]{"input", "keyevent", String.valueOf(android.view.KeyEvent.KEYCODE_ENTER)}).waitFor();
-                    success = true;
-                } catch (Exception e) { success = false; }
+                success = dive.Flow.key(service, false);
                 successMsg = "Pressed Enter key";
                 break;
             case "tab":
-                try {
-                    Runtime.getRuntime().exec(new String[]{"input", "keyevent", String.valueOf(android.view.KeyEvent.KEYCODE_TAB)}).waitFor();
-                    success = true;
-                } catch (Exception e) { success = false; }
+                success = dive.Flow.key(service, true);
                 successMsg = "Pressed Tab key";
                 break;
             default:

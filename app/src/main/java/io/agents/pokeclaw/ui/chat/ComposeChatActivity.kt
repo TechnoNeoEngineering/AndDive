@@ -118,6 +118,7 @@ class ComposeChatActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dive.Panel.attach(this)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
 
         // Hide floating circle only when no task is running
@@ -279,7 +280,17 @@ class ComposeChatActivity : ComponentActivity() {
 
     // ==================== CHAT ====================
 
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
+        if (!dive.ContactsGate.complete(code)) super.onRequestPermissionsResult(code, names, results)
+    }
+
     private fun sendChat(text: String) {
+        dive.Policy.chatHelp(text)?.let {
+            _messages.add(ChatMessage(ChatMessage.Role.USER, text))
+            _messages.add(ChatMessage(ChatMessage.Role.SYSTEM, it))
+            saveChat()
+            return
+        }
         chatSessionController.sendChat(text)
     }
 
@@ -380,6 +391,7 @@ class ComposeChatActivity : ComponentActivity() {
     }
 
     private fun switchModel(modelId: String, displayName: String) {
+        if (dive.Policy.switching(this)) return
         chatSessionController.switchModel(modelId, displayName)
         _isLocalModelActive.value = ModelConfigRepository.isLocalActive()
         if (modelId != "NONE") {

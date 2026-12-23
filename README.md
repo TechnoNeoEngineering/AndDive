@@ -12,9 +12,11 @@ Choose a local model in Settings and download it before starting a local task. M
 
 ## Building from source
 
-Use JDK 17 and Android SDK 36. Run `./gradlew :app:assembleDebug` to build a debug APK. A debug signature cannot update a differently signed installation. Keep release signing keys and passwords outside this repository.
+Use JDK 21, Android SDK Platform 36.1 and Build Tools 36.0.0. Run `./gradlew :app:testDebugUnitTest` for the JVM test suite. Run `./gradlew :app:assembleDebug` to build a debug APK. A debug signature cannot update a differently signed installation. Keep release signing keys and passwords outside this repository.
 
-The source tree contains the AndDive branding changes to upstream. The separately prepared V1-based APK also retains the existing Local GPU Test v1.8 customizations. Building this tree alone does not reproduce those binary patches.
+The current source integrates the AndDive task handlers with the Android app. See [the source migration and device checks](docs/anddive-runtime.md) for implementation details and the remaining validation work.
+
+Choose Chat for conversation and Task for phone actions. In Settings, open Local memory & GPU to select a backend, change context limits or unload an idle engine. Auto send can submit real messages without an input confirmation. Use test contacts when evaluating it.
 
 ### v0.0.1
 

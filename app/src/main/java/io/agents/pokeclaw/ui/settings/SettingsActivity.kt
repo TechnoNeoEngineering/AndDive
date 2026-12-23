@@ -103,12 +103,16 @@ class SettingsActivity : BaseActivity() {
 
         initToolbar()
         initMenuGroups()
+        val groups = findViewById<android.view.View>(R.id.permissionsGroup).parent as android.widget.LinearLayout
+        dive.Locks.add(groups)
+        dive.Manager.add(groups)
         applyThemeToGroups(themeColors)
         observeViewModel()
     }
 
     override fun onResume() {
         super.onResume()
+        dive.Locks.settings(true)
         refreshSettings()
         refreshPermissions()
         refreshExternalAutomation()
@@ -117,6 +121,7 @@ class SettingsActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        dive.Locks.settings(false)
         super.onPause()
         handler.removeCallbacks(permPoller)
     }

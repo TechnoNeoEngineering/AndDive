@@ -41,7 +41,7 @@ object LocalModelRuntime {
         modelPath: String,
         preferCpu: Boolean = false,
     ): LocalEngineLease {
-        val shouldUseCpu = LocalBackendHealth.shouldForceCpu(preferCpu)
+        val shouldUseCpu = dive.Manager.cpu(modelPath, preferCpu, LocalBackendHealth.shouldForceCpu(false))
         if (shouldUseCpu) {
             val engine = EngineHolder.getOrCreate(modelPath, context.cacheDir.path, Backend.CPU())
             return LocalEngineLease(engine = engine, backendLabel = "CPU")
@@ -59,6 +59,7 @@ object LocalModelRuntime {
     }
 
     fun forceCpuEngine(context: Context, modelPath: String): LocalEngineLease {
+        dive.Manager.fallback(modelPath)
         resetSharedEngine()
         val engine = EngineHolder.getOrCreate(modelPath, context.cacheDir.path, Backend.CPU())
         return LocalEngineLease(engine = engine, backendLabel = "CPU")
@@ -83,6 +84,15 @@ object LocalModelRuntime {
         preferCpu: Boolean = false,
         maxRetries: Int = DEFAULT_RETRY_COUNT,
     ): LocalConversationLease {
+        return dive.Sessions.open(this, context, modelPath, conversationConfig, preferCpu, maxRetries)
+    }
+
+    // Sessions owns the lease. Keep the engine creation path free of recursive acquisition.
+
+    fun openManaged(
+        context: Context, modelPath: String, conversationConfig: ConversationConfig,
+        preferCpu: Boolean, maxRetries: Int,
+    ): LocalConversationLease {
         var lastError: Exception? = null
         var forceCpu = preferCpu
 
@@ -96,6 +106,7 @@ object LocalModelRuntime {
                     backendLabel = engineLease.backendLabel,
                 )
             } catch (e: Exception) {
+                if (dive.Recovery.context(e)) throw e
                 lastError = e
                 XLog.w(TAG, "openConversation attempt $attempt failed for $modelPath: ${e.message}")
 
@@ -152,29 +163,21 @@ object LocalModelRuntime {
         )
 
         return try {
-            val response = lease.conversation.sendMessage(prompt, emptyMap())
+            val response = dive.Sessions.send(lease.conversation, prompt, emptyMap<String, Any>())
             LocalSingleShotResult(
                 text = response.contents?.toString()?.trim(),
                 backendLabel = lease.backendLabel,
             )
         } finally {
             try {
-                lease.conversation.close()
+                dive.Sessions.close(lease.conversation)
             } catch (e: Exception) {
                 XLog.w(TAG, "runSingleShot: conversation close failed", e)
             }
         }
     }
 
-    fun isGpuBackendFailure(error: Throwable?): Boolean {
-        val message = error?.message.orEmpty()
-        if (message.isEmpty()) return false
-        return message.contains("OpenCL", ignoreCase = true) ||
-            message.contains("GPU", ignoreCase = true) ||
-            message.contains("nativeSendMessage", ignoreCase = true) ||
-            message.contains("Failed to create engine", ignoreCase = true) ||
-            message.contains("compiled model", ignoreCase = true)
-    }
+    fun isGpuBackendFailure(error: Throwable?): Boolean = dive.Recovery.gpu(error)
 
     fun isSessionConflict(error: Throwable?): Boolean {
         val message = error?.message.orEmpty()

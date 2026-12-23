@@ -39,51 +39,6 @@ class DefaultAgentService : AgentService {
         private const val TAG = "AgentService"
         private val GSON = Gson()
 
-        /**
-         * Optimized system prompt for on-device LLM (Gemma 4).
-         * Shorter than Cloud prompt but includes essential rules.
-         * Task-only — chat is handled separately.
-         */
-        private const val LOCAL_TASK_PROMPT = """You are a phone assistant. You control an Android phone using tools. The user gave you a task — complete it.
-
-## How to work
-1. Call get_screen_info to see what's on screen
-2. Decide which tool to use
-3. Call the tool
-4. Check the result, then decide next step
-5. When done, call finish(summary="what you did or found")
-
-## Tool selection guide
-- Open an app → open_app(package_name="com.example.app")
-- Tap something → tap_node(node_id="n3") or tap(x=500, y=300)
-- Type text → input_text(text="hello") or input_text(text="hello", node_id="n5")
-- Press back/home/enter → system_key(key="back")
-- Scroll to find something → scroll_to_find(text="Settings")
-- Find and tap text → find_and_tap(text="Send")
-- Send a message → send_message(contact="Mom", message="hi", app="WhatsApp")
-- Make a phone call → make_call(contact="Mom")
-- Check battery/wifi/storage/bluetooth/screen/device/time → get_device_info(category="battery")
-- Read notifications → get_notifications()
-- Read clipboard → clipboard(action="get")
-- Write text to clipboard → clipboard(action="set", text="...")
-- List installed apps → get_installed_apps()
-- Take screenshot → take_screenshot()
-- Wait for loading → wait(duration_ms=2000)
-
-## Rules
-- One tool call per turn. Check screen after each action.
-- If something doesn't work, try a different approach. After 3 failures, call finish and explain what went wrong.
-- finish(summary) must contain the ACTUAL DATA the user asked for. "Battery is at 73%" not "I checked battery."
-- Use get_device_info for battery/wifi/storage/bluetooth/screen/device/time queries. Do NOT open Settings app for these.
-- Use get_notifications to read notifications. Do NOT pull down notification shade.
-- Use clipboard(action="get") ONLY when the user asks about the CURRENT clipboard contents (for example "read my clipboard" or "what did I copy").
-- If the user asks you to copy/search/send/summarize information FROM another source (email, browser, notes, messages, screen, etc), first go to that source and find the information there. Do NOT assume it is already on the clipboard.
-- If you need the clipboard after finding the source data, use clipboard(action="set", text="...") yourself.
-- Use get_installed_apps() when the user asks what apps are installed.
-- Use input_text to type. Do NOT tap on autocomplete suggestions.
-- Never say you cannot access the user's clipboard, notifications, or phone state when a matching tool exists. Use the tool first.
-- Do NOT auto-fill passwords, confirm payments, or delete data."""
-
         /** Maximum number of retries on LLM API call failure */
         private const val MAX_API_RETRIES = 3
         /** Dead-loop detection: sliding window size */
@@ -103,7 +58,6 @@ class DefaultAgentService : AgentService {
             "clipboard", "send_file", "repeat_actions", "wait"
         )
         /** ms to wait for UI to settle before capturing screen after an action */
-        private const val SCREEN_SETTLE_MS = 500L
 
         /** Whether to write raw network request/response data to sandbox cache files for debugging */
         @JvmField
@@ -118,7 +72,7 @@ class DefaultAgentService : AgentService {
     private var executor: ExecutorService? = null
     private val running = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
-    private var taskFuture: java.util.concurrent.Future<*>? = null
+    @Volatile private var taskThread: Thread? = null
 
     override fun initialize(config: AgentConfig) {
         this.config = config
@@ -148,12 +102,11 @@ class DefaultAgentService : AgentService {
     }
 
     override fun executeTask(userPrompt: String, callback: AgentCallback) {
-        if (running.get()) {
+        if (!running.compareAndSet(false, true)) {
             callback.onError(0, IllegalStateException("Agent is already running a task"), 0)
             return
         }
 
-        running.set(true)
         cancelled.set(false)
         var terminalCallback: (() -> Unit)? = null
 
@@ -173,7 +126,13 @@ class DefaultAgentService : AgentService {
             override fun onTokenUpdate(status: TokenMonitor.Status) = callback.onTokenUpdate(status)
 
             override fun onComplete(round: Int, finalAnswer: String, totalTokens: Int, modelName: String?) {
-                terminalCallback = { callback.onComplete(round, finalAnswer, totalTokens, modelName) }
+                val verified = dive.Policy.finish(finalAnswer)
+                val label = if (config.provider == LlmProvider.LOCAL && modelName?.startsWith("AndDive ·") != true) {
+                    val backend = io.agents.pokeclaw.agent.llm.LocalModelRuntime.currentBackendLabel(config.baseUrl)
+                    listOfNotNull(dive.Policy.model(java.io.File(config.baseUrl).nameWithoutExtension), backend)
+                        .joinToString(" · ")
+                } else modelName
+                terminalCallback = { callback.onComplete(round, verified, totalTokens, label) }
             }
 
             override fun onError(round: Int, error: Exception, totalTokens: Int) {
@@ -185,9 +144,17 @@ class DefaultAgentService : AgentService {
             }
         }
 
-        taskFuture = executor?.submit {
+        val task = Runnable {
+            taskThread = Thread.currentThread()
             try {
-                runAgentLoop(userPrompt, callbackProxy)
+                if (cancelled.get()) throw InterruptedException("Cancelled before launch")
+                dive.Flow.start(cancelled)
+                dive.Power.begin(ClawApplication.instance)
+                io.agents.pokeclaw.service.ForegroundService.updateTaskStatus(ClawApplication.instance, "Running task…")
+                val request = TaskPromptEnvelope.parse(userPrompt).currentRequest
+                val direct = dive.Guard.begin(request, cancelled, callbackProxy)
+                if (direct != null) callbackProxy.onComplete(0, direct, 0, dive.Guard.title(request))
+                else runAgentLoop(userPrompt, callbackProxy)
             } catch (e: Exception) {
                 if (terminalCallback == null) {
                     if (cancelled.get()) {
@@ -211,11 +178,22 @@ class DefaultAgentService : AgentService {
                         XLog.w(TAG, "LlmClient close error after task", e)
                     }
                 }
+                dive.Flow.clear()
+                dive.Power.finish()
+                runCatching { io.agents.pokeclaw.service.ForegroundService.resetToIdle(ClawApplication.instance) }
+                dive.Recovery.drain()
+                taskThread = null
                 running.set(false)
                 val terminal = terminalCallback
                 terminalCallback = null
                 terminal?.invoke()
             }
+        }
+        try {
+            checkNotNull(executor) { "Agent is not initialized" }.execute(task)
+        } catch (error: RuntimeException) {
+            running.set(false)
+            callback.onError(0, error, 0)
         }
     }
 
@@ -285,6 +263,9 @@ class DefaultAgentService : AgentService {
                     llmClient.chat(messages, toolSpecs)
                 }
             } catch (e: Exception) {
+                if (config.provider == LlmProvider.LOCAL && dive.Recovery.context(e)) {
+                    throw IllegalStateException(dive.Recovery.message(e.message.orEmpty()), e)
+                }
                 lastException = e
                 val msg = e.message ?: ""
                 // Do not retry on token exhaustion or auth failure
@@ -448,7 +429,7 @@ class DefaultAgentService : AgentService {
 
         // Build System Prompt — use optimized prompt for local LLM
         val basePrompt = if (config.provider == LlmProvider.LOCAL) {
-            LOCAL_TASK_PROMPT
+            dive.Recovery.TASK
         } else {
             config.systemPrompt
         }
@@ -545,6 +526,10 @@ class DefaultAgentService : AgentService {
         var consecutiveNoToolCalls = 0
 
         while (iterations < maxIterations && !cancelled.get()) {
+            dive.Policy.stopped()?.let {
+                callback.onComplete(iterations, it, totalTokens, actualModelName)
+                return
+            }
             iterations++
             callback.onLoopStart(iterations)
 
@@ -679,7 +664,7 @@ class DefaultAgentService : AgentService {
                     return
                 }
 
-                val toolName = toolRequest.name() ?: ""
+                val toolName = dive.Policy.alias(toolRequest.name() ?: "")
                 val displayName = ToolRegistry.getInstance().getDisplayName(toolName)
                 val toolArgs = toolRequest.arguments() ?: "{}"
 
@@ -721,7 +706,8 @@ class DefaultAgentService : AgentService {
                 directDeviceDataGuard.recordToolAttempt(toolName)
                 emailComposeGuard.recordToolAttempt(toolName)
 
-                val result = ToolRegistry.getInstance().executeTool(toolName, params)
+                val result = dive.Guard.execute(ToolRegistry.getInstance(), toolName, params)
+                dive.Flow.result(result, toolName)
                 val paramsString = if (params.isEmpty()) "" else params.toString()
                 callback.onToolResult(iterations, toolName, displayName, paramsString, result)
                 if (result.isSuccess) {
@@ -746,14 +732,14 @@ class DefaultAgentService : AgentService {
                 // Opt-3: Auto-attach fresh screen state after action tools.
                 // LLM sees updated UI in the same tool result → can decide next step
                 // immediately without spending an extra 5 s inference round on get_screen_info.
-                val combinedResultData: String = if (toolName in ACTION_TOOLS) {
+                val combinedResultData: String = if (toolName in dive.Flow.extend(ACTION_TOOLS)) {
                     try {
-                        Thread.sleep(SCREEN_SETTLE_MS) // let UI animate/settle
+                        // Wait for the accessibility tree to settle before comparing screens.
                         val screenTool = ToolRegistry.getInstance().getTool("get_screen_info")
-                        val screenAfter = screenTool?.execute(emptyMap())
+                        val screenAfter = screenTool?.let { dive.Flow.settle(it, emptyMap<String, Any>()) }
                         if (screenAfter != null && screenAfter.isSuccess && !screenAfter.data.isNullOrBlank()) {
                             // Update lastScreenHash for loop detection
-                            lastScreenHash = screenAfter.data!!.hashCode()
+                            lastScreenHash = dive.Flow.capture(screenAfter.data!!)
                             XLog.i(TAG, "Opt3: auto-attached screen after $toolName (${screenAfter.data!!.length} chars)")
                             // Screen diff: extract text lines and compare with previous
                             val currentTexts = screenAfter.data!!.lines()
@@ -788,7 +774,7 @@ class DefaultAgentService : AgentService {
 
                 // For action tools the loop detection hash was already updated above;
                 // for non-get_screen_info action tools also record the fingerprint.
-                if (toolName in ACTION_TOOLS) {
+                if (toolName in dive.Flow.extend(ACTION_TOOLS)) {
                     loopHistory.addLast(RoundFingerprint(lastScreenHash, "$toolName:$toolArgs"))
                     if (loopHistory.size > LOOP_DETECT_WINDOW) loopHistory.removeFirst()
                 } else if (toolName.isNotEmpty() && toolName != "get_screen_info") {
@@ -805,12 +791,10 @@ class DefaultAgentService : AgentService {
             val lastAction = llmResponse.toolExecutionRequests?.firstOrNull()?.let {
                 "${it.name()}:${it.arguments()?.take(50)}"
             } ?: ""
-            val screenDiffCount = (previousScreenTexts as? Set<*>)?.size ?: 0
-            val toolError = llmResponse.toolExecutionRequests?.firstOrNull()?.let { req ->
-                val result = ToolRegistry.getInstance().getTool(req.name() ?: "")
-                null // error tracked per-tool above; simplified here
-            }
-            val detection = stuckDetector.record(lastAction, lastScreenHash, screenDiffCount, null)
+            val screenDiffCount = dive.Flow.changes()
+            dive.Flow.report(callback, screenDiffCount)
+            val detection = stuckDetector.record(lastAction, dive.Flow.fingerprint(lastScreenHash, screenDiffCount),
+                screenDiffCount.coerceAtLeast(0), dive.Flow.error())
             if (detection != null) {
                 when (detection.level) {
                     StuckDetector.RecoveryLevel.AUTO_KILL -> {
@@ -843,6 +827,7 @@ class DefaultAgentService : AgentService {
 
     override fun cancel() {
         cancelled.set(true)
+        if (running.get()) dive.Power.stopping()
         if (config.provider == LlmProvider.LOCAL) {
             // LiteRT native sendMessage is not interrupt-safe; let the current round yield
             // naturally, then surface Task cancelled after the client closes cleanly.
@@ -850,7 +835,7 @@ class DefaultAgentService : AgentService {
             return
         }
         // Cloud/network-backed tasks can be aborted safely via thread interruption.
-        taskFuture?.cancel(true)
+        taskThread?.interrupt()
         XLog.i(TAG, "cancel: flag set + thread interrupted")
     }
 

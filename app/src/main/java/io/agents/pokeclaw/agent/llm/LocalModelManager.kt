@@ -79,17 +79,17 @@ object LocalModelManager {
         ModelInfo(
             id = "gemma4-e2b",
             displayName = "Gemma 4 E2B — 2.6GB",
-            url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
-            fileName = "gemma-4-E2B-it.litertlm",
-            sizeBytes = 2_580_000_000L,
+            url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-%34-E2B-it.litertlm",
+            fileName = "gemma-%34-E2B-it.litertlm",
+            sizeBytes = 2_588_147_712L,
             minRamGb = 8
         ),
         ModelInfo(
             id = "gemma4-e4b",
             displayName = "Gemma 4 E4B — 3.6GB",
-            url = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
-            fileName = "gemma-4-E4B-it.litertlm",
-            sizeBytes = 3_650_000_000L,
+            url = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/f254b5ba6e36f7d89cc7892e268e9877bc20f0a0/gemma-%34-E4B-it.litertlm",
+            fileName = "gemma-%34-E4B-it.litertlm",
+            sizeBytes = 3_659_530_240L,
             minRamGb = 10
         ),
     )
@@ -143,17 +143,37 @@ object LocalModelManager {
                 path = getModelPath(context, model),
             )
         }
-        val custom = customModel()?.let { model ->
-            listOf(
-                CatalogEntry(
-                    model = model,
-                    isDownloaded = isModelDownloaded(context, model),
-                    isSupported = true, // user opted in — don't gate on RAM heuristic
-                    path = getModelPath(context, model),
-                )
-            )
-        } ?: emptyList()
+        val custom = installedCustomModels(context).map { model ->
+            CatalogEntry(model, isModelDownloaded(context, model), true, getModelPath(context, model))
+        }
         return builtIns + custom
+    }
+
+    fun selectedId(config: LocalModelConfig): String {
+        val name = File(config.modelPath).name
+        if (name.isBlank()) return config.modelId
+        return AVAILABLE_MODELS.find { it.fileName == name }?.id ?: "custom-local:$name"
+    }
+
+    /** Keep earlier downloads selectable when the user changes their custom URL. */
+    fun installedCustomModels(context: Context): List<ModelInfo> {
+        val dir = runCatching { getModelDir(context) }.getOrNull() ?: return emptyList()
+        val seen = AVAILABLE_MODELS.mapTo(mutableSetOf()) { it.fileName }
+        return buildList {
+            customModel()?.let { model ->
+                val name = model.fileName
+                if (name.isNotBlank() && name !in setOf(".", "..") && File(name).name == name && seen.add(name)) {
+                    add(model.copy(id = "custom-local:$name", sizeBytes = File(dir, name).length()))
+                }
+            }
+            for (file in dir.listFiles().orEmpty().sortedBy { it.name }) {
+                if (!file.isFile || file.extension.lowercase() !in setOf("litertlm", "bin", "task")) continue
+                if (!seen.add(file.name)) continue
+                val row = ModelInfo("custom-local:${file.name}", "Custom: ${file.name}", "",
+                    file.name, file.length(), 0, true)
+                if (isModelDownloaded(context, row)) add(row)
+            }
+        }
     }
 
     /** Returns a synthetic ModelInfo for the user's custom URL (#36), or null if not set.

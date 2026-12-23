@@ -58,10 +58,12 @@ class ChatSessionController(
     private var cloudClient: LlmClient? = null
     private var cloudModelName: String? = null
     private val cloudHistory = mutableListOf<dev.langchain4j.data.message.ChatMessage>()
-    private var localUiGeneration: Long = 0
     private var suppressNextCloudSwitchMessage: Boolean = false
 
-    fun isModelReady(): Boolean = isModelReady
+    @Volatile private var pendingPrompt: String? = null
+
+    fun isModelReady(): Boolean = isModelReady || (ModelConfigRepository.isLocalActive() &&
+        ModelConfigRepository.snapshot().local.modelPath.isNotEmpty() && !dive.Power.active())
 
     fun loadModelIfReady(
         conversationId: String? = null,
@@ -70,7 +72,13 @@ class ChatSessionController(
         val resolvedConfig = ModelConfigRepository.snapshot()
 
         if (!resolvedConfig.isLocalActive()) {
-            localUiGeneration++
+            val previous = conversation
+            conversation = null
+            pendingPrompt = null
+            executor.execute {
+                dive.Sessions.close(previous)
+                if (!ModelConfigRepository.isLocalActive()) dive.Manager.cloud()
+            }
             val cloudConfig = resolvedConfig.activeCloud
             if (cloudConfig.apiKey.isNotEmpty() && cloudConfig.modelName.isNotEmpty()) {
                 val previousModel = cloudModelName
@@ -110,8 +118,9 @@ class ChatSessionController(
 
         cloudClient = null
         val modelPath = resolvedConfig.local.modelPath
+        dive.Manager.select(modelPath)
         if (isTaskRunning()) {
-            uiState.modelStatus.value = "● Local task using model"
+            uiState.modelStatus.value = dive.Panel.label(ModelConfigRepository.snapshot().local.modelPath)
             isModelReady = false
             setButtonsEnabled(false)
             return
@@ -127,7 +136,7 @@ class ChatSessionController(
             loadedModelPath = null
             executor.submit {
                 try {
-                    oldConv?.close()
+                    dive.Sessions.close(oldConv)
                 } catch (e: Exception) {
                     XLog.w(TAG, "loadModelIfReady: conv close error", e)
                 }
@@ -186,78 +195,26 @@ class ChatSessionController(
             return
         }
 
-        val restoredSystemPrompt = buildRestoredSystemPrompt(conversationId, visibleMessages)
-        uiState.modelStatus.value = "Loading..."
-        setButtonsEnabled(false)
-        val generation = ++localUiGeneration
-        executor.submit { loadModel(modelPath, generation, restoredSystemPrompt) }
+        // Defer native allocation until Chat actually needs a reply. Direct Task
+        // handlers should not contend with an idle multi-gigabyte conversation.
+        if (visibleMessages.isNotEmpty()) {
+            pendingPrompt = buildRestoredSystemPrompt(conversationId, visibleMessages)
+        }
+        updateLocalModelStatus(modelPath)
+        setButtonsEnabled(true)
     }
 
-    fun onResume(
-        conversationId: String,
-        visibleMessages: List<ChatMessage>,
-    ) {
-        syncUiToActiveModel()
-        val currentModelPath = ModelConfigRepository.snapshot().local.modelPath
-        if (currentModelPath.isNotEmpty() && currentModelPath != loadedModelPath) {
-            loadModelIfReady(conversationId, visibleMessages)
-        } else if (!isModelReady && engine != null && currentModelPath.isNotEmpty()) {
-            val generation = ++localUiGeneration
-            executor.submit {
-                try {
-                    try {
-                        conversation?.close()
-                    } catch (_: Exception) {
-                    }
-                    conversation = null
-                    val lease = LocalModelRuntime.openConversation(
-                        activity,
-                        currentModelPath,
-                        buildConversationConfig(buildRestoredSystemPrompt(conversationId, visibleMessages))
-                    )
-                    engine = lease.engine
-                    conversation = lease.conversation
-                    isModelReady = true
-                    postToMain {
-                        if (!isLocalUiStillExpected(currentModelPath, generation)) {
-                            return@postToMain
-                        }
-                        updateLocalModelStatus(currentModelPath)
-                        setButtonsEnabled(true)
-                    }
-                } catch (e: Exception) {
-                    XLog.e(TAG, "Failed to recreate conversation", e)
-                    val isSessionConflict = e.message?.contains("session already exists") == true
-                    postToMain {
-                        if (isSessionConflict) {
-                            uiState.modelStatus.value = "⚠ Model busy — tap model to retry"
-                            Toast.makeText(
-                                activity,
-                                "Model is being used by a task. Wait for it to finish, then tap the model name to retry.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            uiState.modelStatus.value = "⚠ Model load failed — tap to retry"
-                            Toast.makeText(
-                                activity,
-                                "Failed to load model: ${e.message?.take(80)}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        setButtonsEnabled(false)
-                    }
-                }
-            }
-        } else if (!isModelReady && engine == null && currentModelPath.isNotEmpty()) {
-            loadModelIfReady(conversationId, visibleMessages)
-        }
+    fun onResume(conversationId: String, visibleMessages: List<ChatMessage>) {
+        if (dive.Power.active()) return
+        if (ModelConfigRepository.isLocalActive()) loadModelIfReady(conversationId, visibleMessages)
+        else syncUiToActiveModel()
     }
 
     fun onPause(conversationId: String) {
-        if (engine != null && ConversationCompactor.needsCompaction(uiState.messages)) {
+        if (!dive.Power.active() && engine != null && ConversationCompactor.needsCompaction(uiState.messages)) {
             executor.submit {
                 try {
-                    conversation?.close()
+                    dive.Sessions.close(conversation)
                 } catch (_: Exception) {
                 }
                 conversation = null
@@ -267,7 +224,7 @@ class ChatSessionController(
         }
         executor.submit {
             try {
-                conversation?.close()
+                dive.Sessions.close(conversation)
             } catch (_: Exception) {
             }
             conversation = null
@@ -279,7 +236,7 @@ class ChatSessionController(
         executor.submit {
             XLog.i(TAG, "onDestroy: closing conversation (engine stays in EngineHolder)")
             try {
-                conversation?.close()
+                dive.Sessions.close(conversation)
             } catch (e: Exception) {
                 XLog.w(TAG, "onDestroy: conversation close error", e)
             }
@@ -289,7 +246,7 @@ class ChatSessionController(
 
     fun releaseForTask() {
         try {
-            conversation?.close()
+            dive.Sessions.close(conversation)
         } catch (_: Exception) {
         }
         conversation = null
@@ -298,7 +255,7 @@ class ChatSessionController(
 
     fun prepareForTaskStart() {
         try {
-            conversation?.close()
+            dive.Sessions.close(conversation)
         } catch (_: Exception) {
         }
         conversation = null
@@ -332,12 +289,21 @@ class ChatSessionController(
                         onPersistConversation()
                     }
                 } else {
-                    val currentConversation = conversation
-                    if (currentConversation == null || !isModelReady) {
-                        throw IllegalStateException("Local model is still loading. Try again in a moment.")
+                    val path = ModelConfigRepository.snapshot().local.modelPath
+                    val retired = dive.Sessions.resumeConfig(conversation)
+                    if (conversation == null || retired != null || !isModelReady) {
+                        check(path.isNotEmpty() && dive.Manager.canResume(path)) { "Select a local model first." }
+                        dive.Sessions.close(conversation)
+                        val lease = LocalModelRuntime.openConversation(activity, path, retired ?: buildConversationConfig(pendingPrompt))
+                        pendingPrompt = null
+                        conversation = lease.conversation
+                        engine = lease.engine
+                        loadedModelPath = path
+                        isModelReady = true
+                        postToMain { updateLocalModelStatus(path) }
                     }
-                    val response = currentConversation.sendMessage(text)
-                    val responseText = response?.toString() ?: "(no response)"
+                    val response = dive.Sessions.send(conversation, text, emptyMap<String, Any>())
+                    val responseText = dive.Policy.clean(response.toString())
                     val inputTokensEst = text.length / 4 + 1
                     val outputTokensEst = responseText.length / 4 + 1
                     val modelPath = ModelConfigRepository.snapshot().local.modelPath.ifEmpty { loadedModelPath.orEmpty() }
@@ -372,7 +338,7 @@ class ChatSessionController(
                 }
                 XLog.e(TAG, "Chat error", e)
                 postToMain {
-                    replaceTypingIndicator("Error: ${e.message}")
+                    replaceTypingIndicator("Error: ${dive.Recovery.message(e.message.orEmpty())}")
                     uiState.isAwaitingReply.value = false
                 }
             }
@@ -385,6 +351,15 @@ class ChatSessionController(
             isModelReady = false
             setButtonsEnabled(false)
             XLog.i(TAG, "switchModel: NONE — no model configured for current tab")
+            return
+        }
+        if (modelId.startsWith("LOCAL_FILE:")) {
+            val path = modelId.removePrefix("LOCAL_FILE:")
+            val selected = LocalModelManager.catalog(activity).firstOrNull { it.path == path }
+            if (selected != null) {
+                ModelConfigRepository.activateLocal(path, selected.model.id)
+            } else if (path != ModelConfigRepository.snapshot().local.modelPath) return
+            switchModel("LOCAL", displayName)
             return
         }
         if (modelId == "LOCAL") {
@@ -401,7 +376,6 @@ class ChatSessionController(
             addSystem("Switched to local model")
             loadModelIfReady()
         } else {
-            localUiGeneration++
             ModelConfigRepository.activateCloudSelection(modelId)
             suppressNextCloudSwitchMessage = true
             loadModelIfReady()
@@ -411,6 +385,7 @@ class ChatSessionController(
     }
 
     fun startNewConversationRuntime() {
+        pendingPrompt = null
         if (cloudClient != null) {
             cloudHistory.clear()
             cloudHistory.add(SystemMessage.from(BASE_SYSTEM_PROMPT))
@@ -423,7 +398,7 @@ class ChatSessionController(
 
         executor.submit {
             try {
-                conversation?.close()
+                dive.Sessions.close(conversation)
             } catch (_: Exception) {
             }
             val modelPath = ModelConfigRepository.snapshot().local.modelPath.ifEmpty { loadedModelPath.orEmpty() }
@@ -449,7 +424,7 @@ class ChatSessionController(
             executor.submit {
                 try {
                     try {
-                        conversation?.close()
+                        dive.Sessions.close(conversation)
                     } catch (_: Exception) {
                     }
                     val recentMsgs = messages.takeLast(5)
@@ -478,70 +453,10 @@ class ChatSessionController(
         }
     }
 
-    private fun loadModel(
-        modelPath: String,
-        generation: Long,
-        restoredSystemPrompt: String? = null,
-    ) {
-        try {
-            XLog.i(TAG, "loadModel: acquiring shared runtime for $modelPath")
-            try {
-                conversation?.close()
-            } catch (_: Exception) {
-            }
-            conversation = null
-            Thread.sleep(200)
-
-            val lease = LocalModelRuntime.openConversation(
-                activity,
-                modelPath,
-                buildConversationConfig(restoredSystemPrompt)
-            )
-            engine = lease.engine
-            XLog.i(TAG, "loadModel: engine ready (${lease.backendLabel})")
-            conversation = lease.conversation
-
-            isModelReady = true
-            loadedModelPath = modelPath
-            postToMain {
-                if (!isLocalUiStillExpected(modelPath, generation)) {
-                    XLog.i(TAG, "Ignoring stale local UI update for $modelPath (generation=$generation)")
-                    return@postToMain
-                }
-                updateLocalModelStatus(modelPath)
-                setButtonsEnabled(true)
-            }
-        } catch (e: Exception) {
-            XLog.e(TAG, "Model load failed", e)
-            val isSessionConflict = e.message?.contains("session already exists") == true
-                || e.message?.contains("5 retries") == true
-            postToMain {
-                if (isSessionConflict) {
-                    uiState.modelStatus.value = "⚠ Model busy — tap model to retry"
-                    addSystem("Model is being used by a background task. Wait for it to finish, then tap the model name above to reload.")
-                    Toast.makeText(
-                        activity,
-                        "Model is busy. Wait for the task to finish, then tap the model name to retry.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    uiState.modelStatus.value = "⚠ Load failed — tap model to retry"
-                    addSystem("Failed to load model: ${e.message?.take(100)}")
-                    Toast.makeText(
-                        activity,
-                        "Model load failed: ${e.message?.take(80)}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                setButtonsEnabled(false)
-            }
-        }
-    }
-
     private fun retryLocalChatOnCpu(modelPath: String, text: String): String {
         require(modelPath.isNotEmpty()) { "Local model path missing for CPU retry" }
         try {
-            conversation?.close()
+            dive.Sessions.close(conversation)
         } catch (_: Exception) {
         }
         conversation = null
@@ -556,7 +471,7 @@ class ChatSessionController(
         loadedModelPath = modelPath
         conversation = lease.conversation
         XLog.i(TAG, "retryLocalChatOnCpu: CPU runtime ready, retrying sendMessage")
-        return conversation!!.sendMessage(text)?.toString() ?: "(no response)"
+        return dive.Sessions.send(conversation, text, emptyMap<String, Any>())?.toString() ?: "(no response)"
     }
 
     private fun buildConversationConfig(systemPrompt: String? = null): ConversationConfig {
@@ -662,7 +577,7 @@ class ChatSessionController(
         }
         if (conversation != null) {
             try {
-                conversation?.close()
+                dive.Sessions.close(conversation)
             } catch (_: Exception) {
             }
             conversation = null
@@ -677,20 +592,14 @@ class ChatSessionController(
         setButtonsEnabled(true)
     }
 
-    private fun isLocalUiStillExpected(modelPath: String, generation: Long): Boolean {
-        val config = ModelConfigRepository.snapshot()
-        return generation == localUiGeneration &&
-            config.isLocalActive() &&
-            config.local.modelPath == modelPath
-    }
 
     private fun localModelTag(modelPath: String): String {
         val baseName = modelPath.takeIf { it.isNotEmpty() }?.let { File(it).nameWithoutExtension } ?: "Local"
         val backendLabel = LocalModelRuntime.currentBackendLabel(modelPath)
-        return if (backendLabel.isNullOrBlank() || backendLabel.equals("GPU", ignoreCase = true)) {
+        return if (backendLabel.isNullOrBlank()) {
             baseName
         } else {
-            "$baseName ($backendLabel)"
+            "${dive.Policy.model(baseName)} · $backendLabel"
         }
     }
 

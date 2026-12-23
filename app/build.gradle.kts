@@ -1,6 +1,4 @@
 // Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
-import jdk.internal.net.http.common.Log.channel
-import org.jetbrains.kotlin.konan.properties.hasProperty
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.text.SimpleDateFormat
@@ -9,7 +7,7 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0"
 }
 
 fun readLocalOrEnvString(key: String, defaultValue: String = ""): String {
@@ -156,7 +154,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // LiteRT-LM on-device LLM inference (Google AI Edge)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.10.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     // ZXing 二维码/条形码扫描
     implementation(libs.zxing)
@@ -247,7 +245,7 @@ fun getParameter(key: String, defaultValue: String): String {
     val localProperties = Properties()
     if (localPropertiesFile.exists()) {
         localProperties.load(localPropertiesFile.inputStream())
-        val hasLocalProperty = localProperties.hasProperty(key)
+        val hasLocalProperty = localProperties.containsKey(key)
         if (hasLocalProperty) {
             val property = localProperties[key] as String?
             if (!property.isNullOrEmpty()) {

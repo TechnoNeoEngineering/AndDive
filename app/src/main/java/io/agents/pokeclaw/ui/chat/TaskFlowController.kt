@@ -63,12 +63,16 @@ class TaskFlowController(
     private val pipelineRouter = PipelineRouter(activity)
 
     fun sendTask(text: String) {
-        if (appViewModel.isTaskRunning()) {
+        if (appViewModel.isTaskRunning() || dive.Power.active()) {
             addSystem("Another task is still running. Stop it first.")
             onTaskTerminal?.invoke(TaskEvent.Failed("Another task is still running. Stop it first."))
             return
         }
 
+        if (dive.Policy.question(text)) {
+            chatSessionController.sendChat(text)
+            return
+        }
         if (ModelConfigRepository.snapshot().isLocalActive() && isLikelyMonitorRequest(text)) {
             addUser(text)
             addSystem("Local mode starts monitoring from the Background card. Open Background, choose the app/contact, then tap Start Monitoring.")
@@ -286,7 +290,7 @@ class TaskFlowController(
         try {
             when (event) {
                 is TaskEvent.Completed -> {
-                    replaceTypingIndicator(event.answer, event.modelName)
+                    replaceTypingIndicator(dive.Policy.clean(event.answer), dive.Policy.model(event.modelName))
                     onTaskTerminal?.invoke(event)
                     cleanupAfterTask()
                     checkAutoReplyConfirmation()

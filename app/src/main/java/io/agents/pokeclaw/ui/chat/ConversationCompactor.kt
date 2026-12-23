@@ -73,7 +73,8 @@ object ConversationCompactor {
 
         try {
             // Create temporary conversation for summarization
-            val tempConversation = engine.createConversation(
+            if (dive.Sessions.skipCompact()) return null
+            val tempConversation = dive.Sessions.compact(engine,
                 ConversationConfig(
                     systemInstruction = Contents.of("You are a summarization assistant. Summarize conversations concisely, preserving key facts, decisions, and action items."),
                     samplerConfig = SamplerConfig(topK = 64, topP = 0.95, temperature = 0.3)
@@ -81,10 +82,10 @@ object ConversationCompactor {
             )
 
             val prompt = "Summarize this conversation in 3-5 sentences. Keep names, dates, decisions, and action items:\n\n$olderText"
-            val response = tempConversation.sendMessage(prompt)
+            val response = try { dive.Sessions.send(tempConversation, prompt, emptyMap<String, Any>()) }
+            finally { dive.Sessions.close(tempConversation) }
             val digest = response?.toString()?.trim() ?: return null
 
-            tempConversation.close()
 
             // Save digest to .memory.md
             saveDigest(context, conversationId, digest, messages)

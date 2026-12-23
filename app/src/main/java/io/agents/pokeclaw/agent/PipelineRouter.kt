@@ -45,6 +45,8 @@ class PipelineRouter(private val context: Context) {
      * @return the routing decision
      */
     fun route(task: String): Route {
+        // Verified workflows need the complete request, including app and recipient.
+        if (dive.Policy.route(task)) return Route.AgentLoop(task)
         // Compound tasks (containing "and", "then", "after") should go to agent loop,
         // not be partially handled by Tier 1 deterministic matching.
         val lower = task.lowercase()

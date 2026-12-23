@@ -65,7 +65,7 @@ class LlmConfigActivity : BaseActivity() {
         }
 
         // Include user's custom local model URL (#36) at the tail of the rendered list.
-        val models = LocalModelManager.AVAILABLE_MODELS + listOfNotNull(LocalModelManager.customModel())
+        val models = LocalModelManager.AVAILABLE_MODELS + LocalModelManager.installedCustomModels(this)
         val activeModelName = findViewById<TextView>(R.id.tvActiveModelName)
         val activeModelMeta = findViewById<TextView>(R.id.tvActiveModelMeta)
         val activeModelStatus = findViewById<TextView>(R.id.tvActiveModelStatus)
@@ -156,8 +156,8 @@ class LlmConfigActivity : BaseActivity() {
             defaultCloudStatus.setTextColor(Color.parseColor("#8b949e"))
         }
 
-        val activeLocalModelId = if (resolvedConfig.activeMode == ActiveModelMode.LOCAL) resolvedConfig.local.modelId else ""
-        val defaultLocalModelId = resolvedConfig.local.modelId
+        val activeLocalModelId = if (resolvedConfig.activeMode == ActiveModelMode.LOCAL) LocalModelManager.selectedId(resolvedConfig.local) else ""
+        val defaultLocalModelId = LocalModelManager.selectedId(resolvedConfig.local)
         val configuredBuiltInLocal = LocalModelManager.configuredBuiltInModel(resolvedConfig.local)
 
         // Build model list
@@ -349,7 +349,7 @@ class LlmConfigActivity : BaseActivity() {
     }
 
     private fun updateStorageInfo() {
-        val models = LocalModelManager.AVAILABLE_MODELS + listOfNotNull(LocalModelManager.customModel())
+        val models = LocalModelManager.AVAILABLE_MODELS + LocalModelManager.installedCustomModels(this)
         var totalSize = 0L
         var count = 0
         models.forEach { model ->

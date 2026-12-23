@@ -38,6 +38,7 @@ object LocalBackendHealth {
 
     fun shouldForceCpu(preferCpu: Boolean): Boolean {
         recoverPendingGpuCrashIfNeeded()
+        if (isCpuSafeModeEnabled() && dive.Manager.recordFailure(cpuSafeReason())) debugClearCpuSafeMode()
         maybeRearmVerifiedGpu()
         val forceCpu = preferCpu ||
             KVUtils.getLocalBackendPreference().equals("CPU", ignoreCase = true) ||
@@ -128,9 +129,9 @@ object LocalBackendHealth {
 
     fun noteRecoverableGpuFailure(modelPath: String, error: Throwable?) {
         val reason = buildReason("gpu_failure", modelPath, error?.message)
-        enableCpuSafeMode(reason)
+        if (!dive.Manager.recordFailure(reason)) enableCpuSafeMode(reason)
         KVUtils.clearPendingLocalGpuInit()
-        XLog.w(TAG, "GPU backend marked unsafe for this device: $reason")
+        XLog.w(TAG, "GPU failure recorded for this model: $reason")
     }
 
     fun noteGpuInitSuccess(modelPath: String) {
@@ -162,7 +163,7 @@ object LocalBackendHealth {
 
         val modelPath = KVUtils.getPendingLocalGpuInitModel()
         val reason = buildReason("gpu_init_crash", modelPath, "previous GPU engine init died before cleanup")
-        enableCpuSafeMode(reason)
+        if (!dive.Manager.recordFailure(reason)) enableCpuSafeMode(reason)
         KVUtils.clearPendingLocalGpuInit()
         XLog.w(TAG, "Recovered pending GPU init crash; forcing CPU-safe mode for this device")
         return true
