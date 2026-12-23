@@ -28,7 +28,7 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:contentDescription="@string/cd_channel_logo"
-                android:src="@drawable/ic_launcher"
+                android:src="@drawable/anddive_avatar"
                 android:scaleType="centerCrop" />
 
             <TextView
@@ -62,7 +62,7 @@
             android:layout_height="32dp"
             android:layout_gravity="center"
             android:contentDescription="@string/cd_floating_idle"
-            android:src="@drawable/pokeclaw_icon_small"
+            android:src="@drawable/anddive_avatar"
             android:scaleType="centerCrop" />
 
     </androidx.cardview.widget.CardView>

@@ -4,6 +4,7 @@
 
 package io.agents.pokeclaw.ui.settings
 
+import io.agents.pokeclaw.appDisplayTitle
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -506,12 +507,10 @@ class SettingsActivity : BaseActivity() {
 
         aboutGroup.addMenuItem(
             leadingIcon = android.R.drawable.ic_menu_info_details,
-            title = "AndDive",
+            title = appDisplayTitle(),
             onClick = { },
             showDivider = true
-        ).apply {
-            setTrailingText("v${io.agents.pokeclaw.BuildConfig.VERSION_NAME}")
-        }
+        )
 
         aboutGroup.addMenuItem(
             leadingIcon = android.R.drawable.ic_menu_send,

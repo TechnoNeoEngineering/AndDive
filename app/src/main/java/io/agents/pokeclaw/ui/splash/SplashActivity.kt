@@ -3,6 +3,7 @@
 
 package io.agents.pokeclaw.ui.splash
 
+import io.agents.pokeclaw.appDisplayTitle
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
@@ -18,6 +19,7 @@ class SplashActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
+        findViewById<android.widget.TextView>(R.id.tvAppName).text = appDisplayTitle()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { /* Back press disabled on splash screen */ }

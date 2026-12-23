@@ -1,3 +1,5 @@
+<img src="branding/anddive.png" width="112" alt="AndDive app icon">
+
 # AndDive
 
 AndDive is an Android assistant that can run language models on your phone and use Android accessibility controls to carry out tasks. It is an independent fork of [PokeClaw](https://github.com/agents-io/PokeClaw).

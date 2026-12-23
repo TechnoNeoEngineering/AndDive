@@ -4,6 +4,8 @@
 
 package io.agents.pokeclaw.ui.chat
 
+import io.agents.pokeclaw.appDisplayTitle
+import io.agents.pokeclaw.appVersionSuffix
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -408,19 +410,30 @@ private fun ChatTopBar(
     Column {
         var showModelMenu by remember { mutableStateOf(false) }
 
+        val context = LocalContext.current
+        val versionSuffix = remember(context) { context.appVersionSuffix() }
         TopAppBar(
             title = {
-                Text(
-                    buildAnnotatedString {
-                        append("And")
-                        withStyle(SpanStyle(color = colors.accent)) {
-                            append("Dive")
-                        }
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = colors.textPrimary,
-                )
+                BoxWithConstraints {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val widthSp = with(density) { maxWidth.toSp().value }
+                    val titleSp = minOf(18f, widthSp / (6f + 0.43f * (versionSuffix.length - 7).coerceAtLeast(0)))
+                    Text(
+                        buildAnnotatedString {
+                            append("And")
+                            withStyle(SpanStyle(color = colors.accent)) {
+                                append("Dive")
+                            }
+                            withStyle(SpanStyle(fontSize = (titleSp * 0.75f).sp)) {
+                                append(versionSuffix)
+                            }
+                        },
+                        maxLines = 1,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = titleSp.sp,
+                        color = colors.textPrimary,
+                    )
+                }
             },
             navigationIcon = {
                 IconButton(onClick = onMenuClick) {
@@ -717,7 +730,7 @@ private fun AssistantBubble(text: String, timestamp: Long, colors: PokeclawColor
         ) {
             // Avatar
             androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.pokeclaw_avatar),
+                painter = painterResource(R.drawable.anddive_avatar),
                 contentDescription = "AndDive",
                 modifier = Modifier
                     .size(32.dp)
@@ -1225,7 +1238,7 @@ private fun DownloadOverlay(progress: Int, colors: PokeclawColors) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 androidx.compose.foundation.Image(
-                    painter = painterResource(R.drawable.pokeclaw_avatar),
+                    painter = painterResource(R.drawable.anddive_avatar),
                     contentDescription = "AndDive",
                     modifier = Modifier
                         .size(64.dp)
@@ -1301,7 +1314,7 @@ private fun EmptyStateWithPrompts(
     ) {
         Spacer(Modifier.height(40.dp))
         androidx.compose.foundation.Image(
-            painter = painterResource(R.drawable.pokeclaw_avatar),
+            painter = painterResource(R.drawable.anddive_avatar),
             contentDescription = "AndDive",
             modifier = Modifier
                 .size(48.dp)
@@ -1309,7 +1322,7 @@ private fun EmptyStateWithPrompts(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "AndDive",
+            LocalContext.current.appDisplayTitle(),
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
@@ -1712,7 +1725,7 @@ private fun SidebarContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.pokeclaw_avatar),
+                painter = painterResource(R.drawable.anddive_avatar),
                 contentDescription = null,
                 modifier = Modifier
                     .size(28.dp)
@@ -1720,7 +1733,7 @@ private fun SidebarContent(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                "AndDive",
+                LocalContext.current.appDisplayTitle(),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,

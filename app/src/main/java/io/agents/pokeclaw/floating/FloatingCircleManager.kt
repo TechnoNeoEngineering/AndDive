@@ -380,7 +380,7 @@ object FloatingCircleManager {
             Channel.DISCORD -> R.drawable.ic_channel_discord
             Channel.TELEGRAM -> R.drawable.ic_channel_telegram
             Channel.WECHAT -> R.drawable.ic_channel_wechat
-            else -> R.drawable.ic_launcher
+            else -> R.drawable.anddive_avatar
         }
     }
 

@@ -6,6 +6,6 @@
     <item
         android:width="80dp"
         android:height="80dp"
-        android:drawable="@drawable/ic_launcher"
+        android:drawable="@drawable/anddive_avatar"
         android:gravity="center" />
 </layer-list>
