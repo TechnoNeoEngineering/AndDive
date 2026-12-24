@@ -14,6 +14,8 @@ public final class Recovery {
   public static boolean context(Throwable e) {
     String t = detail(e);
     return t.contains("input token ids are too long")
+        || t.contains("resource_exhausted")
+        || t.contains("local context full")
         || t.contains("maximum number of tokens")
         || t.contains("context length")
         || t.contains("context window")

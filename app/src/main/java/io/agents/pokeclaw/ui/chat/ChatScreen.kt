@@ -304,6 +304,16 @@ fun ChatScreen(
                             colors = colors,
                         )
                     }
+                    if (isTaskRunning && isLocalUI) {
+                        val used = dive.ContextBudget.taskUsage.value
+                        Text(
+                            text = if (used == null) "Context loading"
+                                else "Context $used / 4096 · ${(4096 - used).coerceAtLeast(0)} remaining",
+                            color = colors.highlight,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             },
             bottomBar = {

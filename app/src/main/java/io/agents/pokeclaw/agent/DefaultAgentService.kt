@@ -457,7 +457,8 @@ class DefaultAgentService : AgentService {
         }
 
         val messages = mutableListOf<ChatMessage>()
-        messages.add(SystemMessage.from(fullSystemPrompt))
+        messages.add(SystemMessage.from(if (config.provider == LlmProvider.LOCAL)
+            dive.ContextBudget.trim(fullSystemPrompt, 500) else fullSystemPrompt))
 
         val promptForModel = if (parsedPrompt.hasChatHistory || parsedPrompt.hasBackgroundState) {
             buildString {
@@ -502,7 +503,12 @@ class DefaultAgentService : AgentService {
                     val screenResult = screenTool.execute(emptyMap())
                     if (screenResult.isSuccess && !screenResult.data.isNullOrBlank()) {
                         XLog.i(TAG, "runAgentLoop: pre-warm screen attached (${screenResult.data!!.length} chars)")
-                        "$promptForModel\n\nCurrent screen:\n${screenResult.data}"
+                        if (config.provider == LlmProvider.LOCAL) {
+                            val parts = listOf(fullSystemPrompt, "", promptForModel, "", screenResult.data!!, "")
+                            val allowance = dive.ContextBudget.allocate(parts)
+                            "${dive.ContextBudget.trim(promptForModel, allowance[2])}\n\nCurrent screen:\n" +
+                                dive.ContextBudget.screen(screenResult.data!!, rawUserRequest, allowance[4])
+                        } else "$promptForModel\n\nCurrent screen:\n${screenResult.data}"
                     } else promptForModel
                 } else promptForModel
             } catch (e: Exception) { promptForModel }
@@ -510,7 +516,8 @@ class DefaultAgentService : AgentService {
             XLog.i(TAG, "runAgentLoop: chat-like prompt, skipping pre-warm screen")
             promptForModel
         }
-        messages.add(UserMessage.from(enrichedPrompt))
+        messages.add(UserMessage.from(if (config.provider == LlmProvider.LOCAL)
+            dive.ContextBudget.trim(enrichedPrompt, 1400) else enrichedPrompt))
 
         var iterations = 0
         var totalTokens = 0
@@ -752,7 +759,10 @@ class DefaultAgentService : AgentService {
                                 if (removed.isNotEmpty()) append("\nGone from screen: ${removed.take(10).joinToString(", ")}")
                             }
                             val baseData = result.data ?: ""
-                            val enrichedData = "$baseData\n\nScreen after action:\n${screenAfter.data}$diffSection"
+                            val visibleScreen = if (config.provider == LlmProvider.LOCAL)
+                                dive.ContextBudget.screen(screenAfter.data.orEmpty(), rawUserRequest, 750)
+                            else screenAfter.data
+                            val enrichedData = "$baseData\n\nScreen after action:\n$visibleScreen$diffSection"
                             val enriched = if (result.isSuccess) ToolResult.success(enrichedData)
                                            else ToolResult.error(result.error ?: "")
                             GSON.toJson(enriched)
@@ -783,7 +793,10 @@ class DefaultAgentService : AgentService {
                 }
 
                 // Add tool result to messages
-                messages.add(ToolExecutionResultMessage.from(toolRequest, combinedResultData))
+                messages.add(ToolExecutionResultMessage.from(toolRequest,
+                    if (config.provider == LlmProvider.LOCAL)
+                        dive.ContextBudget.trim(combinedResultData, 400)
+                    else combinedResultData))
                 XLog.d(TAG, "displayName:$displayName toolName:$toolName")
             }
 

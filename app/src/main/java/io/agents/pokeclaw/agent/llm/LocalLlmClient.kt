@@ -5,6 +5,7 @@ package io.agents.pokeclaw.agent.llm
 
 import io.agents.pokeclaw.ClawApplication
 import io.agents.pokeclaw.agent.AgentConfig
+import io.agents.pokeclaw.tool.ToolRegistry
 import io.agents.pokeclaw.utils.XLog
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -43,6 +44,17 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
     private var processedMessageCount = 0
 
     private var gpuFailed = false
+    private var contextRetried = false
+    private var taskObjective = ""
+    private val recentContext = ArrayDeque<String>()
+
+    private fun freshScreen(): String {
+        val raw = runCatching {
+            ToolRegistry.getInstance().getTool("get_screen_info")
+                ?.execute(emptyMap())?.data.orEmpty()
+        }.getOrDefault("")
+        return dive.ContextBudget.screen(raw, taskObjective, 600)
+    }
 
     private fun ensureEngine() {
         dive.Sessions.beforeTask()
@@ -98,7 +110,18 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
 
         // Convert tool specs to native LiteRT-LM tools
         dive.Changes.reset()
-        val nativeTools = toolSpecs.filter { dive.Focus.tool(it.name()) }.mapNotNull { spec ->
+        val toolAllowance = dive.ContextBudget.allocate(
+            listOf(systemPrompt, toolSpecs.joinToString { it.toString() }, taskObjective, "", "", "")
+        )[1]
+        var toolTokens = 0
+        val selectedSpecs = toolSpecs.filter { dive.Focus.matches(taskObjective, it.name()) }
+            .sortedBy { if (it.name() in setOf("finish", "get_screen_info", "wait")) 0 else 1 }
+            .filter { spec ->
+                val cost = dive.ContextBudget.estimate(GSON.toJson(spec))
+                if (toolTokens + cost > toolAllowance) false
+                else { toolTokens += cost; true }
+            }
+        val nativeTools = selectedSpecs.mapNotNull { spec ->
             try {
                 val paramsJson = try { GSON.toJson(spec.parameters()) } catch (_: Exception) { "{}" }
                 com.google.ai.edge.litertlm.tool(object : com.google.ai.edge.litertlm.OpenApiTool {
@@ -118,8 +141,12 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
         XLog.i(TAG, "createConversation: ${nativeTools.size} native tools")
 
         val convConfig = ConversationConfig(
-            systemInstruction = Contents.of(dive.Recovery.prompt(systemPrompt)),
+            systemInstruction = Contents.of(dive.ContextBudget.trim(
+                dive.Recovery.prompt(systemPrompt), dive.ContextBudget.allocate(
+                    listOf(systemPrompt, "", taskObjective, "", "", "")
+                )[0])),
             tools = nativeTools,
+            maxOutputToken = dive.ContextBudget.RESPONSE,
             samplerConfig = SamplerConfig(
                 topK = 64,
                 topP = 0.95,
@@ -142,9 +169,33 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
     private var sendCount = 0
 
     override fun chat(messages: List<ChatMessage>, toolSpecs: List<ToolSpecification>): LlmResponse {
+        taskObjective = dive.Focus.request()
         return try {
             chatInternal(messages, toolSpecs)
         } catch (e: Exception) {
+            if (dive.ContextBudget.safeRetry(e, contextRetried)) {
+                contextRetried = true
+                dive.Sessions.close(conversation)
+                conversation = null
+                processedMessageCount = 0
+                sendCount = 0
+                val recent = messages.mapNotNull {
+                    when (it) {
+                        is UserMessage -> it.singleText()
+                        is ToolExecutionResultMessage -> it.text()
+                        else -> null
+                    }
+                }
+                val summary = dive.ContextBudget.compact(taskObjective, recent, 400)
+                val screen = freshScreen()
+                val retry = listOf(
+                    SystemMessage.from(dive.Recovery.TASK),
+                    UserMessage.from("$summary\nCurrent screen:\n$screen\nContinue the original objective. Verify before acting.")
+                )
+                chatInternal(retry, toolSpecs).also {
+                    processedMessageCount = messages.size
+                }
+            } else
             // GPU inference failure (OpenCL not found) — fallback to CPU and retry once
             if (!gpuFailed && LocalModelRuntime.isGpuBackendFailure(e)) {
                 XLog.w(TAG, "chat: GPU inference failed, retrying with CPU: ${e.message}")
@@ -160,7 +211,7 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
         ensureEngine()
 
         // Detect new task or recreate needed
-        if (processedMessageCount == 0 || messages.size < processedMessageCount || sendCount >= 8) {
+        if (processedMessageCount == 0 || messages.size < processedMessageCount) {
             val systemPrompt = messages.filterIsInstance<SystemMessage>().firstOrNull()?.text()
                 ?: config.systemPrompt.ifEmpty { LOCAL_SYSTEM_PROMPT }
             createConversation(systemPrompt, toolSpecs)
@@ -181,9 +232,21 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
                 is SystemMessage -> { /* handled in createConversation */ }
                 is UserMessage -> {
                     val conv = conversation ?: throw RuntimeException("LiteRT-LM conversation not initialized — engine may have failed to load the model")
+                    var input = dive.Recovery.screen(msg.singleText())
+                    if (dive.ContextBudget.shouldRestart(conv.getTokenCount(), msg.singleText())) {
+                        dive.Sessions.close(conv)
+                        conversation = null
+                        createConversation(messages.filterIsInstance<SystemMessage>().firstOrNull()?.text()
+                            ?: dive.Recovery.TASK, toolSpecs)
+                        val summary = dive.ContextBudget.compact(taskObjective, recentContext.toList(), 400)
+                        input = "$summary\nCurrent screen:\n${freshScreen()}\n$input"
+                    }
                     XLog.d(TAG, "chat: sendMessage user (${msg.singleText().take(80)}...) sendCount=$sendCount")
                     try {
-                        lastResponse = dive.Sessions.send(conv, dive.Recovery.screen(msg.singleText()), emptyMap<String, Any>())
+                        lastResponse = dive.Sessions.send(conversation, input, emptyMap<String, Any>())
+                        dive.ContextBudget.taskUsage.value = conversation?.getTokenCount()
+                        recentContext.addLast(msg.singleText())
+                        if (recentContext.size > 6) recentContext.removeFirst()
                     } catch (e: Exception) {
                         // LiteRT-LM SDK may fail to parse tool calls with standard quotes.
                         // Extract raw model output from error message and parse ourselves.
@@ -206,9 +269,21 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
                     val truncatedResult = dive.Changes.result(1200, msg.text())
                     val toolResultText = "[Tool ${msg.toolName()} result]: $truncatedResult"
                     val conv = conversation ?: throw RuntimeException("LiteRT-LM conversation not initialized — engine may have failed to load the model")
+                    var input = toolResultText
+                    if (dive.ContextBudget.shouldRestart(conv.getTokenCount(), toolResultText)) {
+                        dive.Sessions.close(conv)
+                        conversation = null
+                        createConversation(messages.filterIsInstance<SystemMessage>().firstOrNull()?.text()
+                            ?: dive.Recovery.TASK, toolSpecs)
+                        input = dive.ContextBudget.compact(taskObjective, recentContext.toList(), 400) +
+                            "\nCurrent screen:\n${freshScreen()}\n" + toolResultText
+                    }
                     XLog.d(TAG, "chat: sendMessage toolResult (${toolResultText.take(80)}...) sendCount=$sendCount")
                     try {
-                        lastResponse = dive.Sessions.send(conv, toolResultText, emptyMap<String, Any>())
+                        lastResponse = dive.Sessions.send(conversation, input, emptyMap<String, Any>())
+                        dive.ContextBudget.taskUsage.value = conversation?.getTokenCount()
+                        recentContext.addLast(toolResultText)
+                        if (recentContext.size > 6) recentContext.removeFirst()
                     } catch (e: Exception) {
                         val errorMsg = e.message ?: ""
                         if (errorMsg.contains("Failed to parse tool calls") && errorMsg.contains("tool_call")) {
@@ -539,6 +614,9 @@ class LocalLlmClient(private val config: AgentConfig) : LlmClient {
         conversation = null
         engine = null
         processedMessageCount = 0
+        contextRetried = false
+        recentContext.clear()
+        dive.ContextBudget.taskUsage.value = null
         XLog.i(TAG, "close() — done")
     }
 

@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.regex.*;
 
 public final class Focus {
-  static String request() {
+  public static String request() {
     Flow f = Flow.local.get();
     return f == null || f.raw == null ? "" : f.raw.trim().toLowerCase(Locale.ROOT);
   }
@@ -14,7 +14,11 @@ public final class Focus {
   }
 
   public static boolean tool(String name) {
-    String q = request();
+    return matches(request(), name);
+  }
+
+  public static boolean matches(String objective, String name) {
+    String q = objective == null ? "" : objective.toLowerCase(Locale.ROOT);
     if (q.isEmpty() || name == null) return true;
     switch (name) {
       case "finish_task":
