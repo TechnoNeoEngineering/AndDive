@@ -22,3 +22,13 @@ CLAUDE.local.md
 thoughts/
 .claudeignore
 /.kotlin/
+
+# Android release signing material
+*.keystore
+*.p12
+*.pfx
+*.jks.*
+*.keystore.*
+*.key
+keystore.properties
+signing.properties

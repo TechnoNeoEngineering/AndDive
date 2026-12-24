@@ -1,25 +1,21 @@
 // Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.0"
 }
 
-fun readLocalOrEnvString(key: String, defaultValue: String = ""): String {
-    val props = Properties().apply {
-        File("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+// A release always uses an external keystore. Debug builds need no credentials.
+val releaseInputs = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+    .associateWith { providers.environmentVariable(it).orNull }
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
+    doLast {
+        releaseInputs.forEach { (key, value) -> require(!value.isNullOrBlank()) { "Missing $key" } }
+        val key = File(releaseInputs.getValue("KEYSTORE_FILE")!!)
+        require(key.isAbsolute && key.isFile &&
+            !key.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())) {
+            "KEYSTORE_FILE must be an absolute path to a file outside the checkout"
+        }
     }
-    return System.getenv(key)?.takeIf { it.isNotBlank() }
-        ?: props.getProperty(key, defaultValue).trim()
-}
-
-fun readLocalOrEnvInt(key: String, defaultValue: Int): Int {
-    return readLocalOrEnvString(key).toIntOrNull() ?: defaultValue
 }
 
 android {
@@ -32,20 +28,10 @@ android {
 
     signingConfigs {
         create("release") {
-            val props = Properties().apply {
-                rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-            }
-            fun readSigningValue(key: String): String {
-                return System.getenv(key)?.takeIf { it.isNotBlank() }
-                    ?: props.getProperty(key, "").trim()
-            }
-            val keystorePath = readSigningValue("KEYSTORE_FILE")
-            if (keystorePath.isNotEmpty()) {
-                storeFile = file(keystorePath)
-                storePassword = readSigningValue("KEYSTORE_PASSWORD")
-                keyAlias = readSigningValue("KEY_ALIAS")
-                keyPassword = readSigningValue("KEY_PASSWORD")
-            }
+            storeFile = releaseInputs["KEYSTORE_FILE"]?.let { File(it) }
+            storePassword = releaseInputs["KEYSTORE_PASSWORD"]
+            keyAlias = releaseInputs["KEY_ALIAS"]
+            keyPassword = releaseInputs["KEY_PASSWORD"]
         }
     }
 
@@ -53,11 +39,9 @@ android {
         applicationId = "tech.agnisystems.anddive"
         minSdk = 28
         targetSdk = 36
-        versionCode = readLocalOrEnvInt("POKECLAW_VERSION_CODE", 36)
-        versionName = readLocalOrEnvString("POKECLAW_VERSION_NAME", "0.0.1")
-        buildConfigField("String", "VERSION_INFO", getVersionGit())
+        versionCode = 36
+        versionName = "0.0.1"
         buildConfigField("String", "APP_ORIGIN", "\"AndDive by C.Bharatisenthil Kumar | github.com/TechnoNeoEngineering/AndDive\"")
-        buildConfigField("String", "BUILD_FINGERPRINT", "\"${getBuildFingerprint()}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -168,93 +152,17 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
 }
 
-tasks.register("injectBuildFingerprint") {
-    doLast {
-        val gitHash = try {
-            val p = Runtime.getRuntime().exec("git rev-parse HEAD")
-            val r = BufferedReader(InputStreamReader(p.inputStream))
-            r.readLine()?.trim() ?: "unknown"
-        } catch (_: Exception) { "unknown" }
-        val ts = System.currentTimeMillis()
-        val builder = System.getenv("BUILDER_ID") ?: System.getProperty("user.name") ?: "local"
-        val fp = "t=$ts\nc=$gitHash\nb=$builder\nv=${android.defaultConfig.versionName}"
-        val hexEncoded = fp.toByteArray().joinToString("") { "%02x".format(it) }
-        file("src/main/assets/.pcfp").apply {
-            parentFile.mkdirs()
-            writeText(hexEncoded)
-        }
-    }
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(checkReleaseSigning)
 }
-tasks.named("preBuild") { dependsOn("injectBuildFingerprint") }
 
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
-                val versionName = android.defaultConfig.versionName ?: "0.0.0"
                 val fileName = "AndDive.apk"
-                println("output file name: $fileName")
                 output.outputFileName.set(fileName)
             }
         }
     }
-}
-
-fun getVersionGit(): String {
-    val process1 = Runtime.getRuntime().exec("git rev-parse --abbrev-ref HEAD")
-    val reader1 = BufferedReader(InputStreamReader(process1.inputStream))
-    val branch = reader1.readLine()?.trim()
-    reader1.close()
-
-    val process2 = Runtime.getRuntime().exec("git rev-parse HEAD")
-    val reader2 = BufferedReader(InputStreamReader(process2.inputStream))
-    val sha1 = reader2.readLine()?.trim()
-    reader2.close()
-    // 将数据拼接起来，如果只需要SHA-1 那么就可以不执行process1命令
-    return "\"" + branch + "_" + sha1 + "\""
-}
-
-fun getBuildFingerprint(): String {
-    val gitHash = try {
-        val p = Runtime.getRuntime().exec("git rev-parse --short HEAD")
-        val r = BufferedReader(InputStreamReader(p.inputStream))
-        r.readLine()?.trim() ?: "unknown"
-    } catch (_: Exception) { "unknown" }
-    val ts = SimpleDateFormat("yyyyMMdd_HHmmss").format(Date())
-    val builder = System.getenv("BUILDER_ID") ?: System.getProperty("user.name") ?: "local"
-    return "$gitHash|$ts|$builder"
-}
-
-fun getDateTime(): String {
-    val df = SimpleDateFormat("yyyyMMdd_HHmmss");
-    return df.format(Date());
-}
-
-fun getParameter(key: String, defaultValue: String): String {
-    var value = defaultValue
-    val hasProperty = project.hasProperty(key)
-    if (hasProperty) {
-        val property = project.properties[key] as String?
-        if (!property.isNullOrEmpty()) {
-            value = property
-            println("get property[$key]from project:$value")
-            return value
-        }
-    }
-    val localPropertiesFile = project.rootProject.file("local.properties")
-    val localProperties = Properties()
-    if (localPropertiesFile.exists()) {
-        localProperties.load(localPropertiesFile.inputStream())
-        val hasLocalProperty = localProperties.containsKey(key)
-        if (hasLocalProperty) {
-            val property = localProperties[key] as String?
-            if (!property.isNullOrEmpty()) {
-                value = property
-                println("get property[$key]from local:$value")
-                return value
-            }
-        }
-    }
-    println("get property[$key] from default:$value")
-    return value
 }
