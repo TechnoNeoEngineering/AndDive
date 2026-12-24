@@ -76,6 +76,7 @@ class LlmConfigActivity : BaseActivity() {
         val defaultCloudMeta = findViewById<TextView>(R.id.tvDefaultCloudMeta)
         val defaultCloudStatus = findViewById<TextView>(R.id.tvDefaultCloudStatus)
         val modelList = findViewById<LinearLayout>(R.id.layoutModelList)
+        dive.Manager.add(findViewById<LinearLayout>(R.id.layoutGpuControls))
         val resolvedConfig = ModelConfigRepository.snapshot()
         val deviceSupport = LocalModelManager.deviceSupport(this)
         val catalog = LocalModelManager.catalog(this).associateBy { it.model.id }

@@ -105,7 +105,6 @@ class SettingsActivity : BaseActivity() {
         initMenuGroups()
         val groups = findViewById<android.view.View>(R.id.permissionsGroup).parent as android.widget.LinearLayout
         dive.Locks.add(groups)
-        dive.Manager.add(groups)
         applyThemeToGroups(themeColors)
         observeViewModel()
     }
