@@ -1,87 +1,70 @@
-# Releasing PokeClaw
+# Building and signing AndDive
 
-This repo now assumes a single stable release signing key.
+Use JDK 21, the committed Gradle 9.3.1 wrapper, Android platform 36.1
+and Build Tools 36.0.0. The wrapper checks the distribution SHA-256.
+Set ANDROID_HOME to the SDK directory. On a Linux Android build host run
 
-Once a public APK is shipped with that key, every later public APK must use the same key or Android will reject in-place upgrades.
-
-## 1. Prepare the stable keystore once
-
-Generate one long-lived release keystore and keep it outside the repo.
-
-Recommended local inputs:
-
-```bash
-export KEYSTORE_FILE=/absolute/path/to/pokeclaw-release.keystore
-export KEYSTORE_PASSWORD=...
-export KEY_ALIAS=pokeclaw-release
-export KEY_PASSWORD=...
+```sh
+sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
+./gradlew --no-daemon :app:clean :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+bash scripts/verify-apk.sh debug
 ```
 
-`app/build.gradle.kts` reads these values from either:
+On an Android ARM host use a native aapt2 and pass
+`-Pandroid.aapt2FromMavenOverride="$(command -v aapt2)"` to Gradle.
+For verification on that host use the native aapt2 and apksigner on PATH
+with `env -u ANDROID_HOME bash scripts/verify-apk.sh debug`.
+Use `--offline` only with Gradle and all artifacts cached.
 
-1. environment variables, or
-2. `local.properties`
+The APK and SHA256SUMS.txt are in app/build/outputs/apk/debug.
+The build uses checked-in resources. Regenerate them with
+`java -Djava.awt.headless=true scripts/GenerateIcons.java` from the root
+when the square branding/anddive.jpg changes. Check the diff before committing.
+The build no longer writes a timestamp or builder account into the source tree.
+Record the Git revision with the artifact. Different debug keys, JDKs,
+SDK tools and dependency caches can change the signed APK hash.
 
-Do not commit either the keystore or the secrets.
+## Promotion
 
-## 2. Mirror the same key into GitHub Actions
+Use development for changes. Review the [source audit](docs/source-audit.md)
+and run the device suite before promoting a candidate to stable by reviewed
+pull request. The debug and emulator workflows target main, development
+and stable. The emulator job checks startup only.
 
-The tag-based release workflow expects these repo secrets:
+For hosted use, publish the branches and merge workflow files into the
+default branch. Configure branch protection for stable, require the verification
+job and review, and restrict the release environment to stable with required
+reviewers. These are GitHub settings outside this checkout.
 
-- `ANDROID_KEYSTORE_B64`
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
+## Signing
 
-`ANDROID_KEYSTORE_B64` should be the base64-encoded keystore file:
+The existing Icon and Gold Icon APKs share this public SHA-256 certificate digest
 
-```bash
-base64 -w 0 "$KEYSTORE_FILE"
+```
+ea47cd4378842bfa7a14e3f2b3f30a7eb6fb90d7ac5a0b6e3998df584e9bb70a
 ```
 
-Without these secrets, `.github/workflows/release.yml` will fail closed and refuse to publish a public APK.
+Use the corresponding existing private key for compatible updates. Keep an
+encrypted backup with controlled access. Never commit credentials or place
+the keystore under the checkout. A debug signature cannot update this release.
 
-## 3. Prepare a release
+For local signing inject KEYSTORE_FILE (absolute external path),
+KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD from a secret manager into
+the process environment. Run
 
-1. Update `versionCode` and `versionName` in `app/build.gradle.kts`
-2. Add the changelog entry in `README.md`
-3. Build locally first:
-
-```bash
-./gradlew :app:assembleRelease
-sha256sum app/build/outputs/apk/release/*.apk
+```sh
+./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+bash scripts/verify-apk.sh release
 ```
 
-4. Smoke-test the signed APK on a device
-5. Push `main`
-6. Push the tag:
+Distribute only after verification succeeds. The script checks the manifest,
+Android signature and expected certificate, then writes SHA256SUMS.txt beside
+app/build/outputs/apk/release/AndDive.apk.
 
-```bash
-git tag -a vX.Y.Z -m "vX.Y.Z"
-git push pokeclaw vX.Y.Z
-```
-
-The GitHub Actions workflow will then create the GitHub Release, upload the signed APK, and attach `SHA256SUMS.txt`.
-
-## Optional: local upgrade smoke test
-
-To verify that the next public build can upgrade in place over the current signed build, create a temporary local build with the same key and a higher version:
-
-```bash
-export POKECLAW_VERSION_CODE=15
-export POKECLAW_VERSION_NAME=0.5.1-upgrade-test
-./gradlew --no-daemon :app:assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease
-```
-
-Then install the signed baseline APK first, followed by the higher-version APK with `adb install -r ...`.
-
-## 4. Known historical limitation
-
-The old public debug-signing path and the later public `v0.5.0` APK were signed with different keys.
-
-That mismatch is already shipped, so Android cannot retroactively upgrade those installs in place without the original lost signing key. For that cohort, the only honest path is:
-
-- show the in-app update prompt
-- explain that Android may require a one-time uninstall + reinstall
-
-Stable signing for the public `v0.6.x` line prevents this problem from repeating.
+For Actions set four **release environment secrets** named ANDROID_KEYSTORE_B64,
+ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
+Base64 is transport encoding. Keep its value private. Manually dispatch
+**Sign AndDive stable candidate** on stable. The job runs JVM tests, decodes
+the key in the runner temp directory for a single step, removes it on exit
+and uploads the verified APK and checksum. It does not create a public release.
+Keep version 0.0.1, code 36 and application ID tech.agnisystems.anddive.

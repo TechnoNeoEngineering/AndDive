@@ -14,6 +14,8 @@ Choose a local model in Settings and download it before starting a local task. M
 
 Use JDK 21, Android SDK Platform 36.1 and Build Tools 36.0.0. Run `./gradlew :app:testDebugUnitTest` for the JVM test suite. Run `./gradlew :app:assembleDebug` to build a debug APK. A debug signature cannot update a differently signed installation. Keep release signing keys and passwords outside this repository.
 
+See [build and signing](RELEASING.md) and the [source audit and device tests](docs/source-audit.md).
+
 The current source integrates the AndDive task handlers with the Android app. See [the source migration and device checks](docs/anddive-runtime.md) for implementation details and the remaining validation work.
 
 Choose Chat for conversation and Task for phone actions. In Settings, open Local memory & GPU to select a backend, change context limits or unload an idle engine. Auto send can submit real messages without an input confirmation. Use test contacts when evaluating it.
