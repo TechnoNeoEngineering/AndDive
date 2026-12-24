@@ -46,7 +46,23 @@ ea47cd4378842bfa7a14e3f2b3f30a7eb6fb90d7ac5a0b6e3998df584e9bb70a
 
 Use the corresponding existing private key for compatible updates. Keep an
 encrypted backup with controlled access. Never commit credentials or place
-the keystore under the checkout. A debug signature cannot update this release.
+the keystore under the checkout. The default Android debug key cannot update this release.
+
+### Local patch-signed debug builds
+
+Only in a trusted checkout, set `anddive.usePatchKey=true` in the ignored
+local.properties file to sign both debug APKs with the existing patch key.
+The Gradle JVM reads `~/.android/anddive/patch.p12` and
+`~/.android/anddive/debug.properties` (alias and password) outside the
+checkout. Use owner-only permissions. A missing key or certificate mismatch
+fails configuration. Remove the flag to restore the default Android debug
+key. CI and other checkouts use the default unless explicitly opted in.
+
+Keep patch-signed debug builds private. They remain debuggable and can
+access existing app data when installed as an update. Do not run untrusted
+build scripts under an account with access to signing credentials.
+
+### Release builds
 
 For local signing inject KEYSTORE_FILE (absolute external path),
 KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD from a secret manager into

@@ -1,10 +1,20 @@
 // Modified for AndDive 0.0.1 by C.Bharatisenthil Kumar.
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.0"
 }
 
-// A release always uses an external keystore. Debug builds need no credentials.
+// Only this checkout can opt in. Never substitute a new debug key on a signing error.
+val localOptions = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val usePatchKey = localOptions.getProperty("anddive.usePatchKey", "false").toBooleanStrict()
+
+// Release credentials remain separate from the local debug configuration.
 val releaseInputs = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
     .associateWith { providers.environmentVariable(it).orNull }
 val checkReleaseSigning = tasks.register("checkReleaseSigning") {
@@ -27,6 +37,32 @@ android {
     }
 
     signingConfigs {
+        if (usePatchKey) {
+            getByName("debug") {
+                val dir = File(System.getProperty("user.home"), ".android/anddive").canonicalFile
+                val key = dir.resolve("patch.p12")
+                val credentials = dir.resolve("debug.properties")
+                require(listOf(key, credentials).all {
+                    it.isFile && !it.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())
+                }) { "AndDive debug signing requires the external patch key and credentials" }
+                val props = Properties().apply { credentials.inputStream().use { load(it) } }
+                val alias = requireNotNull(props.getProperty("alias"))
+                val password = requireNotNull(props.getProperty("password"))
+                val store = KeyStore.getInstance("PKCS12")
+                key.inputStream().use { store.load(it, password.toCharArray()) }
+                require(store.isKeyEntry(alias)) { "Missing AndDive patch key entry" }
+                val digest = MessageDigest.getInstance("SHA-256")
+                    .digest(store.getCertificate(alias).encoded).joinToString("") { "%02x".format(it) }
+                require(digest == "ea47cd4378842bfa7a14e3f2b3f30a7eb6fb90d7ac5a0b6e3998df584e9bb70a") {
+                    "Unexpected AndDive patch certificate"
+                }
+                storeFile = key
+                storeType = "PKCS12"
+                storePassword = password
+                keyAlias = alias
+                keyPassword = password
+            }
+        }
         create("release") {
             storeFile = releaseInputs["KEYSTORE_FILE"]?.let { File(it) }
             storePassword = releaseInputs["KEYSTORE_PASSWORD"]
